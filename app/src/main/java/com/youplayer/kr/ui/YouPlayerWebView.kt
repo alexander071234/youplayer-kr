@@ -7,8 +7,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 
 /**
- * 백그라운드(화면 꺼짐) 재생 시 Android WebView가 자동으로 미디어 스트림과 타이머를 일시정지하는 현상을
- * 네이티브 레벨에서 우회하고, Google OAuth 403 disallowed_useragent 차단을 원천 방지하는 커스텀 WebView.
+ * 백그라운드(화면 꺼짐) 및 네이티브 PiP 모드 진입 시 Android WebView가
+ * 포커스 상실(onWindowFocusChanged)이나 가시성 변경(onWindowVisibilityChanged)을 감지해
+ * 자동으로 비디오 디코더와 미디어 스트림을 일시정지하는 현상을 네이티브 레벨에서 원천 차단하는 커스텀 WebView.
  */
 class YouPlayerWebView @JvmOverloads constructor(
     context: Context,
@@ -17,19 +18,29 @@ class YouPlayerWebView @JvmOverloads constructor(
 ) : WebView(context, attrs, defStyleAttr) {
 
     var allowBackgroundPlayback: Boolean = true
+    var isInPipOrBackgroundMode: Boolean = false
 
     init {
-        // defStyleAttr가 누락되거나 커스텀 테마 사용 시에도 입력창 포커스 및 키보드 타이핑이 정상 동작하도록 보장
+        // 입력창 포커스 및 소프트 키보드(IME) 타이핑이 항상 정상 동작하도록 보장
         isFocusable = true
         isFocusableInTouchMode = true
     }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
-        if (allowBackgroundPlayback && visibility != View.VISIBLE) {
-            // 화면이 꺼지거나 백그라운드로 전환되어도 WebView 내부 미디어 파이프라인은 VISIBLE 상태를 유지
+        if ((allowBackgroundPlayback || isInPipOrBackgroundMode) && visibility != View.VISIBLE) {
+            // 화면이 꺼지거나 백그라운드/PiP로 전환되어도 WebView 미디어 파이프라인은 VISIBLE 상태를 유지
             super.onWindowVisibilityChanged(View.VISIBLE)
         } else {
             super.onWindowVisibilityChanged(visibility)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if ((allowBackgroundPlayback || isInPipOrBackgroundMode) && !hasWindowFocus) {
+            // PiP 팝업 상태나 화면 꺼짐 상태에서 포커스 상실 이벤트로 인해 유튜브 플레이어가 멈추는 현상 방지
+            super.onWindowFocusChanged(true)
+        } else {
+            super.onWindowFocusChanged(hasWindowFocus)
         }
     }
 

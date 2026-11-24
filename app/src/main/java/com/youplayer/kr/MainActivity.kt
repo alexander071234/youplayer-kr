@@ -14,9 +14,10 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Icon
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Rational
 import android.view.View
 import android.view.ViewGroup
@@ -65,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnQuickShortsToggle: TextView
     private lateinit var tvNavBgStatus: TextView
 
-    // 뒤로가기 시 탐색 목록 위에서 유지되는 플로팅 미니바
+    // 뒤로가기 시 탐색 목록 위에서 우측 하단 미니 영상창과 함께 유지되는 하단 컨트롤 바
     private lateinit var miniPlayerBar: LinearLayout
     private lateinit var tvMiniTitle: TextView
     private lateinit var tvMiniSubtitle: TextView
@@ -86,19 +87,33 @@ class MainActivity : AppCompatActivity() {
     private var isMiniBarDismissedManually: Boolean = false
     private var lastBackPressedTime: Long = 0L
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var settingsDialog: BottomSheetDialog? = null
 
-    // 알림바 및 PiP 리모트 컨트롤 수신 리시버
+    // 알림바, PiP 리모트 컨트롤 및 화면 꺼짐(ACTION_SCREEN_OFF) 감지 리시버
     private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                PlaybackForegroundService.BROADCAST_MEDIA_CONTROL -> {
-                    val cmd = intent.getStringExtra(PlaybackForegroundService.EXTRA_COMMAND)
-                    handleExternalMediaCommand(cmd)
-                }
+                PlaybackForegroundService.BROADCAST_MEDIA_CONTROL,
                 ACTION_PIP_CONTROL -> {
                     val cmd = intent.getStringExtra(PlaybackForegroundService.EXTRA_COMMAND)
                     handleExternalMediaCommand(cmd)
+                }
+                Intent.ACTION_SCREEN_OFF -> {
+                    // 화면을 끌 때(Screen Off) 비디오 디코더 일시정지를 즉시 방어하여 음원 무중단 재생 보장
+                    if (prefs.isBackgroundPlayEnabled) {
+                        webView.isInPipOrBackgroundMode = true
+                        webView.evaluateJavascript(
+                            "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
+                            null
+                        )
+                        scheduleBackgroundKeepAliveResumes()
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    if (prefs.isBackgroundPlayEnabled && !isInPictureInPictureMode) {
+                        scheduleBackgroundKeepAliveResumes()
+                    }
                 }
             }
         }
@@ -154,7 +169,11 @@ class MainActivity : AppCompatActivity() {
     private fun setupTopAndBottomControls() {
         // 상단 로고 클릭 시 홈 피드 이동
         findViewById<View>(R.id.brandHeader).setOnClickListener {
-            webView.loadUrl(YOUTUBE_MOBILE_HOME)
+            if (isWatchPageActive && prefs.isKeepMiniBarOnBackEnabled) {
+                triggerInAppMiniVideoAndNavigateBack()
+            } else {
+                webView.loadUrl(YOUTUBE_MOBILE_HOME)
+            }
         }
 
         // 상단 광고차단 배지 클릭 시 설정 시트 오픈
@@ -202,12 +221,12 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 미니 플레이어 바: 닫기 (백그라운드 스트림 정지)
+        // 미니 플레이어 바: 닫기 (우측 하단 플로팅 미니 영상창 & 백그라운드 스트림 모두 정지)
         btnMiniClose.setOnClickListener {
             isMiniBarDismissedManually = true
             miniPlayerBar.visibility = View.GONE
             webView.evaluateJavascript(
-                "(function(){ window.__ypExplicitUserPause = true; var v = document.querySelector('video'); if(v) v.pause(); })();",
+                "window.__youPlayerCloseMiniPlayer && window.__youPlayerCloseMiniPlayer();",
                 null
             )
             isVideoPlaying = false
@@ -219,7 +238,11 @@ class MainActivity : AppCompatActivity() {
             onBackPressedDispatcher.onBackPressed()
         }
         findViewById<View>(R.id.navBtnHome).setOnClickListener {
-            webView.loadUrl(YOUTUBE_MOBILE_HOME)
+            if (isWatchPageActive && prefs.isKeepMiniBarOnBackEnabled) {
+                triggerInAppMiniVideoAndNavigateBack()
+            } else {
+                webView.loadUrl(YOUTUBE_MOBILE_HOME)
+            }
         }
         findViewById<View>(R.id.navBtnBgPlay).setOnClickListener {
             prefs.isBackgroundPlayEnabled = !prefs.isBackgroundPlayEnabled
@@ -297,12 +320,10 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val url = request?.url?.toString() ?: return false
 
-                // 일반 http/https (유튜브 및 Google 계정 OAuth 로그인)는 모두 내장 WebView에서 직접 처리
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     return false
                 }
 
-                // intent:// 스킴이 발생할 경우 fallback URL을 추출해 WebView 세션을 유지
                 if (url.startsWith("intent://")) {
                     try {
                         val parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
@@ -333,11 +354,10 @@ class MainActivity : AppCompatActivity() {
                     if (onWatch) {
                         prefs.lastWatchUrl = url
                         isMiniBarDismissedManually = false
-                        // 영상 본 화면에 진입하면 하단 플로팅 미니바는 숨김
+                        // 영상 본 화면(/watch)에 진입하면 하단 플로팅 미니바는 숨김
                         miniPlayerBar.visibility = View.GONE
                     }
                 }
-                // SPA 라우팅 전환 시마다 스크립트 재적용 및 로그인 쿠키 영구 플러시
                 injectMasterScripts()
                 syncCookiesImmediately()
             }
@@ -364,7 +384,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // 전체화면 버튼 클릭 시 네이티브 전체화면 컨테이너로 전환
             override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
                 if (customFullscreenView != null) {
                     callback?.onCustomViewHidden()
@@ -392,14 +411,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 핵심 과제 2: 자연스러운 뒤로가기(Back) 동작 보정
-     * - 전체화면 중 뒤로가기 -> 전체화면만 해제 (영상 재생 유지)
-     * - 일반 영상 시청(/watch) 중 뒤로가기 -> 영상이 끊기거나 앱이 종료되지 않고 백그라운드 오디오/미니바를 유지한 채 직전 탐색 목록(WebView.goBack())으로 복귀
+     * 핵심 과제 2 & 유튜브 스타일 앱 내 미니 영상 PiP 전환:
+     * - 전체화면 중 뒤로가기 -> 전체화면만 해제
+     * - 일반 영상 시청(/watch) 중 뒤로가기 -> 우측 하단 16:9 플로팅 미니 영상창 + 미니바를 유지한 채
+     *   직전 탐색 목록(WebView.goBack())으로 돌아가 영상과 소리를 모두 끊김 없이 재생!
      */
     private fun setupSmartBackButtonHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // 1순위: 전체화면 시청 중이면 전체화면만 부드럽게 해제
+                // 1순위: 전체화면 시청 중이면 전체화면만 해제
                 if (customFullscreenView != null) {
                     exitCustomFullscreen()
                     return
@@ -410,35 +430,17 @@ class MainActivity : AppCompatActivity() {
 
                 // 2순위: 일반 영상 시청(/watch) 중 뒤로가기를 누른 경우
                 if (isWatchingVideo) {
-                    prefs.lastWatchUrl = url
-                    prefs.lastVideoTitle = currentVideoTitle
-                    prefs.lastChannelName = currentChannelName
-
-                    if (prefs.isKeepMiniBarOnBackEnabled) {
-                        // SPA 뒤로가기 전환 중에도 오디오/비디오 객체가 일시정지되지 않도록 보호 후 미니바 활성화
-                        webView.evaluateJavascript(
-                            "window.__youPlayerPrepareBackgroundBack && window.__youPlayerPrepareBackgroundBack();",
-                            null
-                        )
-                        isMiniBarDismissedManually = false
-                        showMiniPlayerBar()
-                    }
-
-                    if (webView.canGoBack()) {
-                        webView.goBack()
-                    } else {
-                        webView.loadUrl(YOUTUBE_MOBILE_HOME)
-                    }
+                    triggerInAppMiniVideoAndNavigateBack()
                     return
                 }
 
-                // 3순위: 일반 탐색 페이지(검색결과, 채널, 보관함 등)에서 이전 히스토리가 있는 경우
+                // 3순위: 일반 탐색 페이지에서 이전 히스토리가 있는 경우
                 if (webView.canGoBack()) {
                     webView.goBack()
                     return
                 }
 
-                // 4순위: 최상위 홈 화면에서 실수로 뒤로가기를 눌러 앱이 튕기듯 꺼지는 현상 방지 (2초 내 2회 클릭 확인)
+                // 4순위: 최상위 홈 화면에서 2초 내 2회 클릭 시 종료
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressedTime < 2000L) {
                     syncCookiesImmediately()
@@ -455,10 +457,49 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun triggerInAppMiniVideoAndNavigateBack() {
+        val url = webView.url ?: currentPageUrl
+        prefs.lastWatchUrl = url
+        prefs.lastVideoTitle = currentVideoTitle
+        prefs.lastChannelName = currentChannelName
+
+        if (prefs.isKeepMiniBarOnBackEnabled) {
+            // 우측 하단 16:9 플로팅 미니 영상창 활성화 및 SPA 라우터의 자동 pause() 방어
+            webView.evaluateJavascript(
+                "window.__youPlayerPrepareBackgroundBack && window.__youPlayerPrepareBackgroundBack();",
+                null
+            )
+            isMiniBarDismissedManually = false
+            showMiniPlayerBar()
+            scheduleBackgroundKeepAliveResumes()
+        }
+
+        if (webView.canGoBack()) {
+            webView.goBack()
+        } else {
+            // 히스토리가 없을 때는 유튜브 로고 클릭을 통해 SPA 내부 홈 피드로 이동(영상 DOM 유지)
+            webView.evaluateJavascript(
+                """
+                (function() {
+                    window.__youPlayerPrepareBackgroundBack && window.__youPlayerPrepareBackgroundBack();
+                    var homePivot = document.querySelector('ytm-pivot-bar-item-renderer .pivot-w2w, a[href="/"]');
+                    if (homePivot) {
+                        homePivot.click();
+                    } else {
+                        history.pushState({}, '', '/');
+                        window.dispatchEvent(new PopStateEvent('popstate'));
+                    }
+                })();
+                """.trimIndent(),
+                null
+            )
+        }
+    }
+
     private fun showMiniPlayerBar() {
         if (isInPictureInPictureMode) return
         tvMiniTitle.text = currentVideoTitle.ifBlank { prefs.lastVideoTitle }
-        tvMiniSubtitle.text = "${currentChannelName.ifBlank { prefs.lastChannelName }} · 이전 목록 탐색 중 (터치하여 영상 복귀)"
+        tvMiniSubtitle.text = "${currentChannelName.ifBlank { prefs.lastChannelName }} · 미니 영상+소리 재생 중 (터치하여 확대)"
         updateMiniPlayerPlayIcon()
         miniPlayerBar.visibility = View.VISIBLE
     }
@@ -470,6 +511,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun returnToActiveWatchVideo() {
         miniPlayerBar.visibility = View.GONE
+        webView.evaluateJavascript(
+            "window.__ypInAppMiniVideo = false;",
+            null
+        )
         if (webView.canGoForward()) {
             webView.goForward()
         } else if (prefs.lastWatchUrl.isNotBlank()) {
@@ -514,13 +559,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 핵심 과제 3: 홈 버튼 클릭 또는 앱 전환 시(onUserLeaveHint) 16:9 비율의 네이티브 PiP 모드 자동 진입
+     * 핵심 과제 3: 홈 버튼 클릭 또는 앱 전환 시(onUserLeaveHint) 16:9 네이티브 PiP 모드 자동 진입
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        val shouldEnterPip = prefs.isAutoPipEnabled &&
-                (isVideoPlaying || isWatchPageActive || (webView.url?.contains("/watch") == true))
-        if (shouldEnterPip) {
+        val hasActiveMedia = isVideoPlaying ||
+                isWatchPageActive ||
+                (webView.url?.contains("/watch") == true) ||
+                (miniPlayerBar.visibility == View.VISIBLE)
+
+        if (prefs.isAutoPipEnabled && hasActiveMedia) {
             enterNativePipMode(autoTriggered = true)
         }
     }
@@ -534,10 +582,15 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             try {
-                // PiP 진입 전 영상이 전체화면이 아니더라도 플레이어가 상단에 잘 보이도록 스크롤 정렬
-                webView.evaluateJavascript("window.scrollTo(0, 0);", null)
+                // PiP 진입 직전 WebView 포커스/가시성 보호 및 100vw x 100vh 전체화면 플레이어 고정 활성화
+                webView.isInPipOrBackgroundMode = true
+                webView.evaluateJavascript(
+                    "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(true);",
+                    null
+                )
                 val params = buildPipParams()
                 enterPictureInPictureMode(params)
+                scheduleBackgroundKeepAliveResumes()
             } catch (_: Exception) {
                 if (!autoTriggered) {
                     Toast.makeText(this, "PiP 모드로 전환할 수 없습니다.", Toast.LENGTH_SHORT).show()
@@ -552,7 +605,6 @@ class MainActivity : AppCompatActivity() {
 
         val actions = ArrayList<RemoteAction>()
 
-        // 1) -10초 이동 액션
         val rewindIntent = PendingIntent.getBroadcast(
             this,
             201,
@@ -574,7 +626,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // 2) 재생/일시정지 액션
         val playPauseIntent = PendingIntent.getBroadcast(
             this,
             202,
@@ -598,7 +649,6 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        // 3) +10초 이동 액션
         val forwardIntent = PendingIntent.getBroadcast(
             this,
             203,
@@ -622,7 +672,8 @@ class MainActivity : AppCompatActivity() {
 
         builder.setActions(actions)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            builder.setAutoEnterEnabled(prefs.isAutoPipEnabled && (isVideoPlaying || isWatchPageActive))
+            val activeMedia = isVideoPlaying || isWatchPageActive || (miniPlayerBar.visibility == View.VISIBLE)
+            builder.setAutoEnterEnabled(prefs.isAutoPipEnabled && activeMedia)
             builder.setSeamlessResizeEnabled(true)
         }
         return builder.build()
@@ -633,19 +684,53 @@ class MainActivity : AppCompatActivity() {
         newConfig: Configuration
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        webView.isInPipOrBackgroundMode = isInPictureInPictureMode
+
         if (isInPictureInPictureMode) {
-            // PiP 작은 팝업창에서는 상/하단 컨트롤 바 및 미니바를 모두 숨겨 깔끔한 영상만 표시
+            // PiP 작은 팝업창에서는 상/하단 바를 모두 숨기고 영상을 100vw x 100vh로 고정해 멈춤 없이 재생
             topControlBar.visibility = View.GONE
             topDivider.visibility = View.GONE
             bottomDivider.visibility = View.GONE
             bottomControlBar.visibility = View.GONE
             miniPlayerBar.visibility = View.GONE
             settingsDialog?.dismiss()
+
+            webView.evaluateJavascript(
+                "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(true);",
+                null
+            )
+            scheduleBackgroundKeepAliveResumes()
         } else {
             topControlBar.visibility = View.VISIBLE
             topDivider.visibility = View.VISIBLE
             bottomDivider.visibility = View.VISIBLE
             bottomControlBar.visibility = View.VISIBLE
+
+            webView.evaluateJavascript(
+                "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(false);",
+                null
+            )
+            // 목록 탐색 상태에서 PiP로부터 복귀한 경우 미니바 다시 표시
+            val onWatch = (webView.url ?: currentPageUrl).contains("/watch")
+            if (!onWatch && isVideoPlaying && prefs.isKeepMiniBarOnBackEnabled && !isMiniBarDismissedManually) {
+                showMiniPlayerBar()
+            }
+        }
+    }
+
+    /**
+     * PiP 전환, 화면 꺼짐(Screen-Off), 뒤로가기 직후 OS/브라우저의 레이아웃 리사이즈로 인해
+     * 비디오가 일시적으로 멈추더라도 즉시 재생을 복구하는 다중 타임아웃 가드
+     */
+    private fun scheduleBackgroundKeepAliveResumes() {
+        val delays = longArrayOf(120L, 350L, 800L, 1500L)
+        for (d in delays) {
+            mainHandler.postDelayed({
+                webView.evaluateJavascript(
+                    "window.__youPlayerForceResumeIfAllowed && window.__youPlayerForceResumeIfAllowed();",
+                    null
+                )
+            }, d)
         }
     }
 
@@ -672,7 +757,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshTopAndBottomStatusBadges() {
-        // 1) 광고 차단 배지
         if (prefs.isAdBlockEnabled) {
             val count = prefs.blockedAdsCount
             tvAdBlockBadge.text = if (count > 0) "광고차단 ON · $count" else "광고차단 ON"
@@ -684,7 +768,6 @@ class MainActivity : AppCompatActivity() {
             tvAdBlockBadge.setTextColor(Color.parseColor("#94A3B8"))
         }
 
-        // 2) 쇼츠 숨김 퀵 토글 칩
         if (prefs.isHideShortsEnabled) {
             btnQuickShortsToggle.text = "쇼츠숨김 ON"
             btnQuickShortsToggle.setBackgroundResource(R.drawable.bg_chip_active)
@@ -695,7 +778,6 @@ class MainActivity : AppCompatActivity() {
             btnQuickShortsToggle.setTextColor(Color.parseColor("#94A3B8"))
         }
 
-        // 3) 하단 백그라운드 상태 텍스트
         if (prefs.isBackgroundPlayEnabled) {
             tvNavBgStatus.text = "백그라운드 ON"
             tvNavBgStatus.setTextColor(Color.parseColor("#10B981"))
@@ -705,9 +787,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 세련되고 단정한 한국어 다크 미니멀 설정 바텀시트
-     */
     private fun showSettingsBottomSheet() {
         val dialog = BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.bottom_sheet_settings, null)
@@ -778,6 +857,10 @@ class MainActivity : AppCompatActivity() {
             prefs.isKeepMiniBarOnBackEnabled = isChecked
             if (!isChecked) {
                 miniPlayerBar.visibility = View.GONE
+                webView.evaluateJavascript(
+                    "window.__youPlayerCloseMiniPlayer && window.__youPlayerCloseMiniPlayer();",
+                    null
+                )
             }
         }
 
@@ -827,9 +910,6 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
-    /**
-     * 영구 쿠키 디스크 플러시 (앱을 강제 종료하거나 재부팅해도 구글 로그인/알고리즘 유지)
-     */
     private fun syncCookiesImmediately() {
         try {
             val cm = CookieManager.getInstance()
@@ -845,7 +925,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (isVideoPlaying || isWatchPageActive) {
+        if (isVideoPlaying || isWatchPageActive || miniPlayerBar.visibility == View.VISIBLE) {
             val serviceIntent = Intent(this, PlaybackForegroundService::class.java).apply {
                 action = PlaybackForegroundService.ACTION_START_OR_UPDATE
                 putExtra(PlaybackForegroundService.EXTRA_TITLE, currentVideoTitle)
@@ -876,7 +956,18 @@ class MainActivity : AppCompatActivity() {
             PlaybackForegroundService.CMD_TOGGLE_PLAY -> {
                 webView.evaluateJavascript(
                     "window.__youPlayerTogglePlayPause && window.__youPlayerTogglePlayPause();",
-                    null
+                    { res ->
+                        val nowPlaying = res?.contains("true") == true
+                        isVideoPlaying = nowPlaying
+                        updateMiniPlayerPlayIcon()
+                        syncForegroundPlaybackService()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                setPictureInPictureParams(buildPipParams())
+                            } catch (_: Exception) {
+                            }
+                        }
+                    }
                 )
             }
             PlaybackForegroundService.CMD_PAUSE_ONLY -> {
@@ -884,6 +975,8 @@ class MainActivity : AppCompatActivity() {
                     "(function(){ window.__ypExplicitUserPause = true; var v = document.querySelector('video'); if(v) v.pause(); })();",
                     null
                 )
+                isVideoPlaying = false
+                updateMiniPlayerPlayIcon()
             }
             PlaybackForegroundService.CMD_REWIND_10 -> {
                 webView.evaluateJavascript(
@@ -904,6 +997,8 @@ class MainActivity : AppCompatActivity() {
         val filter = IntentFilter().apply {
             addAction(PlaybackForegroundService.BROADCAST_MEDIA_CONTROL)
             addAction(ACTION_PIP_CONTROL)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(mediaControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -938,11 +1033,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        // 로그인 쿠키를 즉시 디스크에 영구 기록
         syncCookiesImmediately()
-        // 중요: 백그라운드 재생이나 PiP 모드가 활성화된 경우 webView.onPause()를 호출하지 않아야
-        // 화면이 꺼져도 오디오/미디어 스트림이 멈추지 않고 계속 재생됩니다.
-        if (!prefs.isBackgroundPlayEnabled && !isInPictureInPictureMode) {
+        if (prefs.isBackgroundPlayEnabled || isInPictureInPictureMode) {
+            webView.isInPipOrBackgroundMode = true
+            webView.evaluateJavascript(
+                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
+                null
+            )
+            scheduleBackgroundKeepAliveResumes()
+        } else {
             webView.onPause()
         }
         super.onPause()
@@ -950,8 +1049,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         syncCookiesImmediately()
-        if (prefs.isBackgroundPlayEnabled && (isVideoPlaying || isWatchPageActive)) {
+        if (prefs.isBackgroundPlayEnabled && (isVideoPlaying || isWatchPageActive || miniPlayerBar.visibility == View.VISIBLE)) {
+            webView.isInPipOrBackgroundMode = true
+            webView.evaluateJavascript(
+                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
+                null
+            )
             syncForegroundPlaybackService()
+            scheduleBackgroundKeepAliveResumes()
         }
         super.onStop()
     }
@@ -959,11 +1064,19 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         webView.onResume()
+        if (!isInPictureInPictureMode) {
+            webView.isInPipOrBackgroundMode = false
+            webView.evaluateJavascript(
+                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(false);",
+                null
+            )
+        }
         refreshTopAndBottomStatusBadges()
     }
 
     override fun onDestroy() {
         syncCookiesImmediately()
+        mainHandler.removeCallbacksAndMessages(null)
         try {
             unregisterReceiver(mediaControlReceiver)
         } catch (_: Exception) {
@@ -988,6 +1101,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun onRequestReturnToWatch() {
+            runOnUiThread {
+                returnToActiveWatchVideo()
+            }
+        }
+
+        @JavascriptInterface
         fun onPlaybackStateChanged(
             title: String,
             channel: String,
@@ -997,14 +1117,15 @@ class MainActivity : AppCompatActivity() {
             currentTimeSec: Float
         ) {
             val stateChanged = (playing != isVideoPlaying) ||
-                    (title != currentVideoTitle) ||
+                    (title.isNotBlank() && title != currentVideoTitle) ||
                     (watchPage != isWatchPageActive)
 
-            if (title.isNotBlank() && title != "YouTube") {
+            // 목록 탐색 중에는 이전 영상 제목을 유지하고, /watch 페이지일 때만 새 제목으로 갱신
+            if (watchPage && title.isNotBlank() && title != "YouTube") {
                 currentVideoTitle = title
                 prefs.lastVideoTitle = title
             }
-            if (channel.isNotBlank()) {
+            if (watchPage && channel.isNotBlank()) {
                 currentChannelName = channel
                 prefs.lastChannelName = channel
             }
@@ -1023,7 +1144,6 @@ class MainActivity : AppCompatActivity() {
                         tvMiniTitle.text = currentVideoTitle
                         updateMiniPlayerPlayIcon()
                     }
-                    // 탐색 목록으로 뒤로가기 한 상태에서 백그라운드 오디오가 계속 재생 중이면 미니바 자동 표시
                     if (!watchPage && playing && prefs.isKeepMiniBarOnBackEnabled && !isMiniBarDismissedManually && !isInPictureInPictureMode) {
                         showMiniPlayerBar()
                     }

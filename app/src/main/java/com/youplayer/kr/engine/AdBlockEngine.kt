@@ -5,8 +5,10 @@ import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
 
 /**
- * 네트워크 레벨(shouldInterceptRequest)에서 유튜브 광고/트래킹 요청을 0초에 원천 차단하는 엔진.
- * Google OAuth 로그인 관련 도메인(accounts.google.com 등)은 절대 차단하지 않도록 화이트리스트 보호가 적용되어 있습니다.
+ * 네트워크 레벨(shouldInterceptRequest)에서 외부 배너 광고 스크립트만 안전하게 차단합니다.
+ * 주의: 유튜브 내부 플레이어 API(/ptracking, /pagead/, /api/stats/ads 등)를 네트워크 단에서 끊으면
+ * 유튜브 플레이어가 5~6회 재시도하며 로딩이 길어지는 현상이 발생하므로,
+ * 영상 광고 제거는 YouPlayerInjectScripts의 JSON 플레이어 응답(adPlacements/adSlots) 제거 엔진에서 0초로 처리합니다.
  */
 object AdBlockEngine {
 
@@ -22,34 +24,13 @@ object AdBlockEngine {
         "play.google.com"
     )
 
-    private val AD_BLOCK_HOSTS = listOf(
-        "doubleclick.net",
+    // 외부 서드파티 디스플레이 배너 도메인만 경량 차단 (플레이어 로딩 지연 유발 도메인 제외)
+    private val EXTERNAL_AD_HOSTS = listOf(
         "googleadservices.com",
-        "googlesyndication.com",
-        "adservice.google.com",
-        "adservice.google.co.kr",
-        "pagead2.googlesyndication.com",
-        "tpc.googlesyndication.com",
+        "www.googleadservices.com",
         "ade.googlesyndication.com",
-        "s0.2mdn.net",
-        "static.doubleclick.net",
-        "googleads.g.doubleclick.net",
-        "pubads.g.doubleclick.net",
-        "securepubads.g.doubleclick.net",
-        "www.googleadservices.com"
-    )
-
-    private val AD_BLOCK_PATH_PATTERNS = listOf(
-        "/api/stats/ads",
-        "/api/stats/qoe?adformat=",
-        "/pagead/",
-        "/ptracking",
-        "/get_midroll_info",
-        "/ad_data_204",
-        "/pcs/activeview",
-        "ad_break",
-        "masthead_ad",
-        "promoted_sparkles"
+        "tpc.googlesyndication.com",
+        "s0.2mdn.net"
     )
 
     fun shouldBlockRequest(request: WebResourceRequest, isAdBlockEnabled: Boolean): Boolean {
@@ -59,18 +40,23 @@ object AdBlockEngine {
         val host = (uri.host ?: "").lowercase()
         val fullUrl = uri.toString().lowercase()
 
-        // 1. 구글 로그인 및 계정 인증 도메인은 절대 차단하지 않음 (로그인 풀림 및 403 오류 방지)
+        // 1. 구글 로그인 및 계정 인증 도메인은 절대 차단하지 않음
         if (AUTH_WHITELIST_HOSTS.any { host == it || host.endsWith(".$it") }) {
             return false
         }
 
-        // 2. 광고 서버 도메인 차단
-        if (AD_BLOCK_HOSTS.any { host == it || host.endsWith(".$it") }) {
+        // 2. 유튜브 본체 및 영상 스트림(youtube.com, googlevideo.com)은 네트워크 대기열 지연이 없도록 통과시키고
+        //    JS JSON 응답 필터(adPlacements 삭제)로 0초 처리
+        if (host.contains("youtube.com") || host.contains("googlevideo.com") || host.contains("ytimg.com")) {
+            return false
+        }
+
+        // 3. 외부 배너 광고 도메인 차단
+        if (EXTERNAL_AD_HOSTS.any { host == it || host.endsWith(".$it") }) {
             return true
         }
 
-        // 3. 유튜브 내부 광고 요청 경로 차단 (실제 영상 스트림 videoplayback은 보존)
-        if (!fullUrl.contains("/videoplayback") && AD_BLOCK_PATH_PATTERNS.any { fullUrl.contains(it) }) {
+        if (fullUrl.contains("googlesyndication.com/pagead/js/adsbygoogle.js")) {
             return true
         }
 
@@ -81,8 +67,8 @@ object AdBlockEngine {
         return WebResourceResponse(
             "text/plain",
             "UTF-8",
-            204,
-            "No Content",
+            200,
+            "OK",
             mapOf("Access-Control-Allow-Origin" to "*"),
             ByteArrayInputStream(ByteArray(0))
         )
