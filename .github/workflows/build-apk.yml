@@ -30,31 +30,25 @@ jobs:
       - name: Build APK
         run: |
           gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v2.apk
+          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v3.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YouPlayer-KR-v2-APK
-          path: YouPlayer-KR-v2.apk
+          name: YouPlayer-KR-v3-APK
+          path: YouPlayer-KR-v3.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.2
-          name: "YouPlayer KR v2 (v1.0.2 - PiP 멈춤 해결 · 0초 JSON 광고 제거 · 앱 내 미니 영상 PiP · 화면꺼짐 재생 보강)"
+          tag_name: v1.0.3
+          name: "YouPlayer KR v3 (v1.0.3 - 뒤로가기 시 무조건 홈 직행 + 미니영상 유지 & 스크롤 미리보기 간섭 차단)"
           body: |
-            ### 📱 YouPlayer KR v2 (`YouPlayer-KR-v2.apk`) 패치 내역
-            1. **네이티브 PiP 모드 멈춤 현상 해결:**
-               - PiP 진입 시 상단 헤더를 숨기고 영상을 `100vw x 100vh` 전체화면으로 고정해 `IntersectionObserver` 가림으로 인한 반복 일시정지 현상을 해결했습니다.
-               - `YouPlayerWebView.onWindowFocusChanged` 오버라이드 및 `HTMLMediaElement.prototype.pause` 보호 가드를 통해 PiP에서 영상이 스스로 멈추지 않습니다.
-            2. **광고 6회 지연 및 다음 영상 자동 건너뛰기 버그 해결:**
-               - 네트워크 재시도 지연을 유발하던 내부 API 차단을 제거하고, `JSON.parse` / `Response.json` / `ytInitialPlayerResponse` 단계에서 `adPlacements`, `playerAds`, `adSlots`를 사전 삭제하여 **대기 시간 0초**로 본 영상을 즉시 재생합니다.
-               - 본 영상을 광고로 오인해 끝(`duration`)으로 점프시키던 셀렉터 조건을 수정하여 다음 영상으로 넘어가는 현상을 100% 방지했습니다.
-            3. **유튜브 공식 앱 스타일 앱 내 미니 영상 PiP 플레이어 탑재:**
-               - 영상 시청(`/watch`) 중 뒤로가기를 눌러 목록으로 내려가면 음원만 나오는 것이 아니라 **우측 하단 `16:9` 작은 미니 영상 팝업창으로 축소되어 영상과 소리가 함께 계속 재생**됩니다.
-            4. **화면 꺼짐(Screen-Off) 백그라운드 재생 보강:**
-               - `ACTION_SCREEN_OFF` 감지 리시버 + 다중 자동 복구 타임아웃 + `WifiLock` & `WakeLock`을 추가해 화면을 꺼도 끊김 없이 재생됩니다.
-          files: YouPlayer-KR-v2.apk
+            ### 📱 YouPlayer KR v3 (`YouPlayer-KR-v3.apk`) 패치 내역
+            1. **재생목록 및 다중 영상 시청 후 뒤로가기 시 이전 영상 대신 '홈 화면' 직행:**
+               - 여러 영상을 연속으로 봤거나 재생목록을 듣던 중에도 뒤로가기를 누르면 이전 영상 히스토리로 되돌아가지 않고 **곧바로 홈 화면(`/`)으로 이동하면서 현재 보던 영상을 우측 하단 미니 영상 PiP로 유지**합니다.
+            2. **홈/검색 스크롤 시 다른 영상 미리보기 자동재생 차단 (미니 영상 절대 우선):**
+               - 미니 영상 PiP를 켜둔 채 홈 피드나 검색 결과를 스크롤할 때, 썸네일 인라인 미리보기 자동재생이 작동해 미니 영상 재생을 가로채거나 음소거시키던 현상을 원천 차단(`ytcfg` 인라인 플래그 해제 + `#movie_player` 로드 메서드 잠금)하여 사용자가 직접 새 영상을 클릭하기 전까지 미니 영상이 끊김 없이 최우선 재생됩니다.
+          files: YouPlayer-KR-v3.apk
           prerelease: false
           make_latest: true

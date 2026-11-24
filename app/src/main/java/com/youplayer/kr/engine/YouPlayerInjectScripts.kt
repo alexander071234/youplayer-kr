@@ -45,12 +45,19 @@ object YouPlayerInjectScripts {
             window.__ypKeepPlayingOnBackUntil = 0;
             window.__ypExplicitUserPause = false;
             window.__ypLastUserTapTime = 0;
+            window.__ypLastWatchLinkTapTime = 0;
+            window.__ypPointerDownX = 0;
+            window.__ypPointerDownY = 0;
             window.__ypLastSkippedAdSrc = '';
             window.__ypLastAdCountTime = 0;
 
-            // 사용자가 화면의 일시정지 버튼을 직접 터치했는지 판별하기 위한 터치 타임스탬프 기록
+            // 사용자가 화면을 단순 스크롤하는지, 실제 다른 영상을 클릭(탭)했는지 구분하여
+            // 스크롤 중 미리보기 자동재생이 미니 영상 PiP를 가로채는 현상을 원천 차단
             window.addEventListener('pointerdown', function(e) {
-                // 미니 영상창 클릭 시에는 본 영상(/watch) 화면으로 복귀
+                window.__ypPointerDownX = e.clientX || 0;
+                window.__ypPointerDownY = e.clientY || 0;
+
+                // 우측 하단 미니 영상창 클릭 시에는 본 영상(/watch) 화면으로 즉시 복귀
                 if (window.__ypInAppMiniVideo) {
                     var playerBox = document.querySelector('#player-container-id, .player-container');
                     if (playerBox && playerBox.contains(e.target)) {
@@ -65,6 +72,26 @@ object YouPlayerInjectScripts {
                     }
                 }
                 window.__ypLastUserTapTime = Date.now();
+            }, true);
+
+            window.addEventListener('click', function(e) {
+                if (!window.__ypInAppMiniVideo) return;
+                var playerBox = document.querySelector('#player-container-id, .player-container');
+                if (playerBox && playerBox.contains(e.target)) return;
+
+                // 스크롤 드래그가 아닌 실제 클릭(이동 거리 15px 미만)으로 새 영상을 선택한 경우에만 미니 영상 잠금 해제
+                var dx = Math.abs((e.clientX || 0) - window.__ypPointerDownX);
+                var dy = Math.abs((e.clientY || 0) - window.__ypPointerDownY);
+                if (dx < 15 && dy < 15) {
+                    var watchTarget = e.target.closest(
+                        'a[href*="/watch"], ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer, ytm-playlist-panel-video-renderer'
+                    );
+                    if (watchTarget) {
+                        window.__ypLastWatchLinkTapTime = Date.now();
+                        window.__ypInAppMiniVideo = false;
+                        updatePlayerLayoutClasses();
+                    }
+                }
             }, true);
 
             // =========================================================================
@@ -251,13 +278,59 @@ object YouPlayerInjectScripts {
             } catch (e) {}
 
             // =========================================================================
-            // 3. 레이아웃 모드 제어:
+            // 3. 레이아웃 모드 제어 & 스크롤 시 인라인 미리보기 가로채기 방지:
             //    (A) 네이티브 시스템 PiP 모드 (yp-system-pip-mode): 영상을 100vw x 100vh 전체화면 고정
-            //    (B) 앱 내 플로팅 미니 영상 모드 (yp-inapp-mini-video): 뒤로가기 시 우측 하단 작은 영상+소리 재생
+            //    (B) 앱 내 플로팅 미니 영상 모드 (yp-inapp-mini-video): 뒤로가기 시 홈에서 작은 영상+소리 재생
             // =========================================================================
+            function disableFeedInlinePreviewAndProtectMiniVideo() {
+                // 1) 유튜브 모바일 설정(ytcfg)에서 스크롤 인라인 미리보기 자동재생 비활성화
+                try {
+                    if (window.ytcfg && window.ytcfg.data_ && window.ytcfg.data_.EXPERIMENT_FLAGS) {
+                        var flags = window.ytcfg.data_.EXPERIMENT_FLAGS;
+                        flags.enable_inline_muted_on_mobile = false;
+                        flags.mweb_enable_inline_playback = false;
+                        flags.web_modern_inline_playback = false;
+                        flags.inline_muted_at_start = false;
+                    }
+                } catch (e) {}
+
+                // 2) 미니 영상 재생 중일 때 스크롤 미리보기가 #movie_player를 가로채서 다른 영상을 로드하거나 멈추는 것을 차단
+                var player = document.querySelector('#movie_player');
+                if (player && !player.__ypMiniGuardInstalled) {
+                    player.__ypMiniGuardInstalled = true;
+                    var methodsToGuard = ['loadVideoByPlayerVars', 'loadVideoById', 'cueVideoById', 'cueVideoByPlayerVars', 'stopVideo', 'clearVideo'];
+                    for (var m = 0; m < methodsToGuard.length; m++) {
+                        (function(methodName) {
+                            var origMethod = player[methodName];
+                            if (typeof origMethod === 'function') {
+                                player[methodName] = function() {
+                                    var userExplicitlyTappedVideo = (Date.now() - window.__ypLastWatchLinkTapTime) < 2000;
+                                    var onWatch = location.pathname.indexOf('/watch') === 0;
+                                    if (window.__ypInAppMiniVideo && !onWatch && !userExplicitlyTappedVideo) {
+                                        // 홈/검색 피드 스크롤 중 인라인 미리보기가 미니 플레이어를 덮어쓰려는 시도 무시!
+                                        return;
+                                    }
+                                    return origMethod.apply(this, arguments);
+                                };
+                            }
+                        })(methodsToGuard[m]);
+                    }
+                }
+
+                // 3) 미니 영상 재생 중 스크롤 미리보기 로직이 음소거(muted)시키는 현상 방어
+                if (window.__ypInAppMiniVideo) {
+                    var v = document.querySelector('video');
+                    if (v && v.muted) {
+                        v.muted = false;
+                    }
+                }
+            }
+
             function updatePlayerLayoutClasses() {
                 var body = document.body;
                 if (!body) return;
+
+                disableFeedInlinePreviewAndProtectMiniVideo();
 
                 // 1) 시스템 네이티브 PiP 모드
                 if (window.__ypInPipMode) {
@@ -269,16 +342,16 @@ object YouPlayerInjectScripts {
                     body.classList.remove('yp-system-pip-mode');
                 }
 
-                // 2) 앱 내 플로팅 미니 영상 모드 (/watch가 아닌 목록 화면에서 영상이 재생 중일 때)
+                // 2) 앱 내 플로팅 미니 영상 모드 (/watch가 아닌 홈/검색 화면에서 미니 영상이 활성화된 경우)
                 var isWatchPage = location.pathname.indexOf('/watch') === 0;
                 var video = document.querySelector('video');
-                var hasActiveVideo = !!(video && video.src && !video.ended);
+                var hasActiveVideo = !!(video && (video.src || video.currentSrc) && !video.ended);
 
                 if (!isWatchPage && window.__ypInAppMiniVideo && hasActiveVideo) {
                     body.classList.add('yp-inapp-mini-video');
                     forceVideoContainerVisible();
                 } else {
-                    if (isWatchPage) {
+                    if (isWatchPage && (Date.now() - window.__ypKeepPlayingOnBackUntil > 0)) {
                         window.__ypInAppMiniVideo = false;
                     }
                     body.classList.remove('yp-inapp-mini-video');
@@ -404,7 +477,9 @@ object YouPlayerInjectScripts {
                         body.yp-inapp-mini-video #player-container-id .player-controls-content,
                         body.yp-inapp-mini-video #player-container-id .ytp-chrome-top,
                         body.yp-inapp-mini-video #player-container-id .ytp-chrome-bottom,
-                        body.yp-inapp-mini-video #player-container-id .ytm-autonav-bar {
+                        body.yp-inapp-mini-video #player-container-id .ytm-autonav-bar,
+                        ytm-thumbnail-overlay-inline-unmute-renderer,
+                        .inline-player-overlay {
                             display: none !important;
                         }
                     `;
@@ -614,22 +689,63 @@ object YouPlayerInjectScripts {
                 applyShortsDomFilter();
             };
 
-            // 뒤로가기(/watch -> 목록) 시 우측 하단 플로팅 미니 영상창으로 축소하며 영상+소리 유지
-            window.__youPlayerPrepareBackgroundBack = function() {
+            // 뒤로가기(/watch -> 무조건 홈 화면 직행) 시 이전 영상 히스토리로 돌아가지 않고
+            // 곧바로 SPA 홈 화면('/')으로 전환하면서 우측 하단 플로팅 미니 영상창으로 영상+소리를 유지!
+            window.__youPlayerNavigateToHomeWithMiniVideo = function() {
                 window.__ypKeepPlayingOnBackUntil = Date.now() + 5000;
                 window.__ypExplicitUserPause = false;
                 window.__ypInAppMiniVideo = true;
                 var v = document.querySelector('video');
                 if (v) {
                     window.__ypWasPlayingBeforeBack = !v.paused;
+                    v.muted = false;
                     if (v.paused) {
                         try { v.play(); } catch (e) {}
                     }
                 }
-                setTimeout(updatePlayerLayoutClasses, 60);
-                setTimeout(updatePlayerLayoutClasses, 250);
-                setTimeout(updatePlayerLayoutClasses, 600);
+
+                // SPA 내부에서 페이지 새로고침 없이 즉시 홈 화면('/')으로 라우팅 (미니 영상 DOM 유지)
+                var navigated = false;
+                var homeSelectors = [
+                    'ytm-pivot-bar-item-renderer .pivot-w2w',
+                    'ytm-mobile-topbar-renderer a.mobile-topbar-header-endpoint',
+                    'ytm-mobile-topbar-renderer a[href="/"]',
+                    'a#home-icon',
+                    '.mobile-topbar-header-content a[href="/"]'
+                ];
+                for (var i = 0; i < homeSelectors.length; i++) {
+                    var el = document.querySelector(homeSelectors[i]);
+                    if (el) {
+                        var clickable = el.closest('a, ytm-pivot-bar-item-renderer, button') || el;
+                        try {
+                            clickable.click();
+                            navigated = true;
+                            break;
+                        } catch (e) {}
+                    }
+                }
+
+                if (!navigated) {
+                    try {
+                        var tempLink = document.createElement('a');
+                        tempLink.href = '/';
+                        tempLink.style.display = 'none';
+                        (document.querySelector('ytm-app') || document.body).appendChild(tempLink);
+                        tempLink.click();
+                        setTimeout(function() { try { tempLink.remove(); } catch (e) {} }, 100);
+                    } catch (e) {
+                        history.pushState({}, '', '/');
+                        window.dispatchEvent(new PopStateEvent('popstate'));
+                    }
+                }
+
+                setTimeout(updatePlayerLayoutClasses, 50);
+                setTimeout(updatePlayerLayoutClasses, 200);
+                setTimeout(updatePlayerLayoutClasses, 500);
+                setTimeout(updatePlayerLayoutClasses, 1000);
             };
+
+            window.__youPlayerPrepareBackgroundBack = window.__youPlayerNavigateToHomeWithMiniVideo;
 
             // 네이티브 시스템 16:9 PiP 진입/해제 시 호출
             window.__youPlayerSetPipMode = function(enabled) {

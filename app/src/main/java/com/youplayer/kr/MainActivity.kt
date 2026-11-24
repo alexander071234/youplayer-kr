@@ -411,10 +411,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 핵심 과제 2 & 유튜브 스타일 앱 내 미니 영상 PiP 전환:
+     * 핵심 과제 2 & 유튜브 스타일 앱 내 미니 영상 PiP 전환 (v3 개선):
      * - 전체화면 중 뒤로가기 -> 전체화면만 해제
-     * - 일반 영상 시청(/watch) 중 뒤로가기 -> 우측 하단 16:9 플로팅 미니 영상창 + 미니바를 유지한 채
-     *   직전 탐색 목록(WebView.goBack())으로 돌아가 영상과 소리를 모두 끊김 없이 재생!
+     * - 일반 영상/재생목록 시청(/watch) 중 뒤로가기 -> 여러 영상을 연속 시청했더라도 이전 영상으로 돌아가지 않고
+     *   무조건 '홈 화면(/)'으로 즉시 이동하면서 우측 하단 16:9 미니 영상 PiP + 미니바 유지!
+     * - 홈 화면(/)에서 뒤로가기 -> 이전 영상으로 되돌아가지 않고 2초 내 2회 클릭 시 앱 종료
      */
     private fun setupSmartBackButtonHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -428,19 +429,25 @@ class MainActivity : AppCompatActivity() {
                 val url = webView.url ?: currentPageUrl
                 val isWatchingVideo = url.contains("/watch") || isWatchPageActive
 
-                // 2순위: 일반 영상 시청(/watch) 중 뒤로가기를 누른 경우
+                // 2순위: 영상/재생목록 시청(/watch) 중 뒤로가기를 누른 경우 -> 이전 영상이 아닌 '홈 화면'으로 직행 + 미니 영상 유지
                 if (isWatchingVideo) {
                     triggerInAppMiniVideoAndNavigateBack()
                     return
                 }
 
-                // 3순위: 일반 탐색 페이지에서 이전 히스토리가 있는 경우
-                if (webView.canGoBack()) {
-                    webView.goBack()
+                // 3순위: 홈 화면이 아닌 서브 탐색 페이지(검색 결과 /results, 채널, 보관함 등)에 있는 경우
+                if (!isCurrentlyOnHomeFeed(url)) {
+                    val prevUrl = getPreviousHistoryUrl()
+                    // 만약 바로 직전 히스토리가 탐색 목록이 아니라 과거에 봤던 영상(/watch)이라면, 이전 영상으로 가지 않고 바로 홈 화면으로 이동
+                    if (prevUrl != null && !prevUrl.contains("/watch") && webView.canGoBack()) {
+                        webView.goBack()
+                    } else {
+                        navigateSpaToHomeKeepingMiniVideo()
+                    }
                     return
                 }
 
-                // 4순위: 최상위 홈 화면에서 2초 내 2회 클릭 시 종료
+                // 4순위: 이미 홈 화면(/)에 있는 경우 -> 뒤로가기를 눌러도 과거 영상으로 돌아가지 않고 2회 클릭 시 앱 종료
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressedTime < 2000L) {
                     syncCookiesImmediately()
@@ -457,6 +464,32 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun isCurrentlyOnHomeFeed(url: String): Boolean {
+        val clean = url.substringBefore("?").substringBefore("#").trimEnd('/')
+        return clean == "https://m.youtube.com" || clean == "https://www.youtube.com" || clean.isEmpty()
+    }
+
+    private fun getPreviousHistoryUrl(): String? {
+        return try {
+            val list = webView.copyBackForwardList()
+            val prevIndex = list.currentIndex - 1
+            if (prevIndex >= 0) {
+                list.getItemAtIndex(prevIndex)?.url
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun navigateSpaToHomeKeepingMiniVideo() {
+        webView.evaluateJavascript(
+            "window.__youPlayerNavigateToHomeWithMiniVideo && window.__youPlayerNavigateToHomeWithMiniVideo();",
+            null
+        )
+    }
+
     private fun triggerInAppMiniVideoAndNavigateBack() {
         val url = webView.url ?: currentPageUrl
         prefs.lastWatchUrl = url
@@ -464,35 +497,13 @@ class MainActivity : AppCompatActivity() {
         prefs.lastChannelName = currentChannelName
 
         if (prefs.isKeepMiniBarOnBackEnabled) {
-            // 우측 하단 16:9 플로팅 미니 영상창 활성화 및 SPA 라우터의 자동 pause() 방어
-            webView.evaluateJavascript(
-                "window.__youPlayerPrepareBackgroundBack && window.__youPlayerPrepareBackgroundBack();",
-                null
-            )
             isMiniBarDismissedManually = false
             showMiniPlayerBar()
+            // 이전 영상 히스토리(webView.goBack)로 가지 않고 무조건 SPA 홈 화면('/')으로 직행하며 미니 영상+소리 유지!
+            navigateSpaToHomeKeepingMiniVideo()
             scheduleBackgroundKeepAliveResumes()
-        }
-
-        if (webView.canGoBack()) {
-            webView.goBack()
         } else {
-            // 히스토리가 없을 때는 유튜브 로고 클릭을 통해 SPA 내부 홈 피드로 이동(영상 DOM 유지)
-            webView.evaluateJavascript(
-                """
-                (function() {
-                    window.__youPlayerPrepareBackgroundBack && window.__youPlayerPrepareBackgroundBack();
-                    var homePivot = document.querySelector('ytm-pivot-bar-item-renderer .pivot-w2w, a[href="/"]');
-                    if (homePivot) {
-                        homePivot.click();
-                    } else {
-                        history.pushState({}, '', '/');
-                        window.dispatchEvent(new PopStateEvent('popstate'));
-                    }
-                })();
-                """.trimIndent(),
-                null
-            )
+            webView.loadUrl(YOUTUBE_MOBILE_HOME)
         }
     }
 
@@ -512,10 +523,21 @@ class MainActivity : AppCompatActivity() {
     private fun returnToActiveWatchVideo() {
         miniPlayerBar.visibility = View.GONE
         webView.evaluateJavascript(
-            "window.__ypInAppMiniVideo = false;",
+            """
+            (function() {
+                window.__ypInAppMiniVideo = false;
+                if (document.body) {
+                    document.body.classList.remove('yp-inapp-mini-video');
+                }
+            })();
+            """.trimIndent(),
             null
         )
-        if (webView.canGoForward()) {
+        val prevUrl = getPreviousHistoryUrl()
+        if (prevUrl != null && prevUrl.contains("/watch") && webView.canGoBack()) {
+            // 홈 화면으로 SPA 전환하기 직전의 현재 영상(/watch) 화면으로 0초 만에 즉시 복귀
+            webView.goBack()
+        } else if (webView.canGoForward()) {
             webView.goForward()
         } else if (prefs.lastWatchUrl.isNotBlank()) {
             webView.loadUrl(prefs.lastWatchUrl)
