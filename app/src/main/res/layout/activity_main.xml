@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <!-- 메인 레이아웃 (PiP 또는 전체화면 시 상/하단 바 자동 숨김) -->
+    <!-- 메인 레이아웃 (시스템 PiP 또는 전체화면 시 상/하단 바 자동 숨김) -->
     <LinearLayout
         android:id="@+id/mainContentLayout"
         android:layout_width="match_parent"
@@ -87,7 +87,7 @@
                     android:textStyle="bold" />
             </LinearLayout>
 
-            <!-- 우측 PiP 진입 버튼 -->
+            <!-- 우측 시스템 PiP 진입 버튼 -->
             <ImageButton
                 android:id="@+id/btnTopPip"
                 android:layout_width="34dp"
@@ -128,30 +128,88 @@
             android:progressTint="#FF2442"
             android:visibility="gone" />
 
-        <!-- 중앙 웹뷰 컨테이너 + 하단 플로팅 백그라운드 미니바 -->
+        <!-- ========================================================================= -->
+        <!-- 네이티브 2계층 분리 스테이지 (1층: 홈/검색 탐색 뷰 + 2층: 독립 영상 플레이어 뷰) -->
+        <!-- ========================================================================= -->
         <FrameLayout
+            android:id="@+id/stageContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_weight="1"
             android:background="#000000">
 
+            <!-- [1계층] 홈 피드 · 검색 · 채널 탐색 전용 WebView (항상 배경에서 탐색 상태 유지) -->
             <com.youplayer.kr.ui.YouPlayerWebView
-                android:id="@+id/webView"
+                android:id="@+id/browseWebView"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:background="#000000" />
 
-            <!-- 영상 시청 중 뒤로가기 시 탐색 목록 위에서 유지되는 미니 오디오/플레이어 바 -->
+            <!-- [2계층] 영상 재생(/watch) 전용 독립 컨테이너
+                 - 전체 시청 시: match_parent x match_parent
+                 - 뒤로가기 시: 페이지 이동 없이 196dp x 110dp 우측 하단 드래그형 16:9 미니 팝업창으로 0초 축소! -->
+            <FrameLayout
+                android:id="@+id/playerCardContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#000000"
+                android:elevation="14dp"
+                android:visibility="gone">
+
+                <com.youplayer.kr.ui.YouPlayerWebView
+                    android:id="@+id/playerWebView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#000000" />
+
+                <!-- 미니 영상 팝업 상태일 때만 활성화되는 드래그 이동 & 원탭 확대 터치 오버레이 -->
+                <FrameLayout
+                    android:id="@+id/miniVideoDragOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@android:color/transparent"
+                    android:visibility="gone">
+
+                    <!-- 좌측 상단 드래그/확대 안내 칩 -->
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="20dp"
+                        android:layout_gravity="top|start"
+                        android:layout_margin="6dp"
+                        android:background="#B3000000"
+                        android:gravity="center"
+                        android:paddingStart="6dp"
+                        android:paddingEnd="6dp"
+                        android:text="⤢ 탭:확대 · 드래그:이동"
+                        android:textColor="#10B981"
+                        android:textSize="9.5sp"
+                        android:textStyle="bold" />
+
+                    <!-- 우측 상단 미니 영상 즉시 닫기 버튼 -->
+                    <ImageButton
+                        android:id="@+id/btnMiniCardClose"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:layout_gravity="top|end"
+                        android:layout_margin="5dp"
+                        android:background="#B3000000"
+                        android:contentDescription="미니 영상 닫기"
+                        android:padding="4dp"
+                        android:src="@drawable/ic_close" />
+                </FrameLayout>
+            </FrameLayout>
+
+            <!-- 하단 플로팅 미니 컨트롤 바 (미니 영상 재생 중 제목 표시 및 빠른 재생/일시정지 제어) -->
             <LinearLayout
                 android:id="@+id/miniPlayerBar"
                 android:layout_width="match_parent"
-                android:layout_height="56dp"
+                android:layout_height="54dp"
                 android:layout_gravity="bottom"
                 android:layout_marginStart="10dp"
                 android:layout_marginEnd="10dp"
                 android:layout_marginBottom="8dp"
                 android:background="@drawable/bg_mini_player"
-                android:elevation="8dp"
+                android:elevation="16dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="12dp"
@@ -159,8 +217,8 @@
                 android:visibility="gone">
 
                 <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:src="@drawable/ic_headphones" />
 
                 <LinearLayout
@@ -177,9 +235,9 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="백그라운드 재생 중"
+                        android:text="미니 영상 재생 중"
                         android:textColor="#F8FAFC"
-                        android:textSize="12.5sp"
+                        android:textSize="12sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -188,9 +246,9 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:maxLines="1"
-                        android:text="터치하여 영상 화면으로 복귀"
+                        android:text="미니창 드래그 이동 가능 · 터치하여 전체 확대"
                         android:textColor="#10B981"
-                        android:textSize="10.5sp" />
+                        android:textSize="10sp" />
                 </LinearLayout>
 
                 <TextView
@@ -202,7 +260,7 @@
                     android:gravity="center"
                     android:paddingStart="10dp"
                     android:paddingEnd="10dp"
-                    android:text="영상 복귀"
+                    android:text="영상 확대"
                     android:textColor="#10B981"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -262,7 +320,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="뒤로"
+                    android:text="뒤로/축소"
                     android:textColor="#94A3B8"
                     android:textSize="10sp" />
             </LinearLayout>
@@ -363,7 +421,7 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- HTML5 전체화면 비디오 컨테이너 (전체화면 시 뒤로가기로만 부드럽게 해제) -->
+    <!-- HTML5 전체화면 비디오 컨테이너 -->
     <FrameLayout
         android:id="@+id/fullscreenContainer"
         android:layout_width="match_parent"

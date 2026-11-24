@@ -28,6 +28,18 @@ class PreferenceManager(context: Context) {
         get() = prefs.getBoolean(KEY_MINI_BAR_ON_BACK, true)
         set(value) = prefs.edit().putBoolean(KEY_MINI_BAR_ON_BACK, value).apply()
 
+    var isAutoHighQualityEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_HIGH_QUALITY, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_HIGH_QUALITY, value).apply()
+
+    var isLongPress2xEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LONG_PRESS_2X, true)
+        set(value) = prefs.edit().putBoolean(KEY_LONG_PRESS_2X, value).apply()
+
+    var isHideEndScreenEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_ENDSCREEN, true)
+        set(value) = prefs.edit().putBoolean(KEY_HIDE_ENDSCREEN, value).apply()
+
     var blockedAdsCount: Int
         get() = prefs.getInt(KEY_BLOCKED_ADS_COUNT, 0)
         set(value) = prefs.edit().putInt(KEY_BLOCKED_ADS_COUNT, value).apply()
@@ -61,6 +73,9 @@ class PreferenceManager(context: Context) {
         private const val KEY_BG_PLAY = "bg_play_enabled"
         private const val KEY_AUTO_PIP = "auto_pip_enabled"
         private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"
+        private const val KEY_AUTO_HIGH_QUALITY = "auto_high_quality_enabled"
+        private const val KEY_LONG_PRESS_2X = "long_press_2x_enabled"
+        private const val KEY_HIDE_ENDSCREEN = "hide_endscreen_enabled"
         private const val KEY_BLOCKED_ADS_COUNT = "blocked_ads_count"
         private const val KEY_LAST_WATCH_URL = "last_watch_url"
         private const val KEY_LAST_VIDEO_TITLE = "last_video_title"

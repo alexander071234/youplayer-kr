@@ -38,7 +38,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="YouPlayer KR 컨트롤 센터"
+                    android:text="YouPlayer KR v4 컨트롤 센터"
                     android:textColor="#F8FAFC"
                     android:textSize="18sp"
                     android:textStyle="bold" />
@@ -47,9 +47,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="광고 0초 제거 · 로그인 영구 유지 · 네이티브 PiP · 백그라운드 재생"
+                    android:text="2계층 독립 미니 플레이어 · 고화질 고정 · 2배속 제스처 · 취침 타이머"
                     android:textColor="#94A3B8"
-                    android:textSize="12sp" />
+                    android:textSize="11.5sp" />
             </LinearLayout>
 
             <ImageButton
@@ -66,7 +66,7 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:background="@drawable/bg_card_dark"
             android:orientation="vertical"
             android:padding="14dp">
@@ -88,9 +88,9 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="광고 0초 차단 엔진 활성화됨"
+                    android:text="광고 0초 차단 &amp; 자동멈춤 해제 활성"
                     android:textColor="#10B981"
-                    android:textSize="13.5sp"
+                    android:textSize="13sp"
                     android:textStyle="bold" />
 
                 <TextView
@@ -108,28 +108,121 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:text="• Google OAuth 표준 Chrome UA 적용됨 (403 차단 방지 &amp; 영구 쿠키 동기화)"
+                android:text="• 2계층 분리 엔진 작동 중: 미니 영상 시청과 홈/검색 스크롤이 100% 독립 동작합니다."
                 android:textColor="#94A3B8"
                 android:textSize="11.5sp" />
+        </LinearLayout>
+
+        <!-- 취침 예약 타이머 (Sleep Timer) 카드 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card_dark"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="🌙 취침 예약 타이머 (자동 재생 정지)"
+                    android:textColor="#F8FAFC"
+                    android:textSize="13.5sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvSleepTimerStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="사용 안 함"
+                    android:textColor="#10B981"
+                    android:textSize="12sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal"
+                android:weightSum="4">
+
+                <Button
+                    android:id="@+id/btnTimerOff"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#1E293B"
+                    android:text="해제"
+                    android:textAllCaps="false"
+                    android:textColor="#E2E8F0"
+                    android:textSize="11.5sp" />
+
+                <Button
+                    android:id="@+id/btnTimer15"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#1E293B"
+                    android:text="15분"
+                    android:textAllCaps="false"
+                    android:textColor="#E2E8F0"
+                    android:textSize="11.5sp" />
+
+                <Button
+                    android:id="@+id/btnTimer30"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="2dp"
+                    android:layout_marginEnd="2dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#1E293B"
+                    android:text="30분"
+                    android:textAllCaps="false"
+                    android:textColor="#E2E8F0"
+                    android:textSize="11.5sp" />
+
+                <Button
+                    android:id="@+id/btnTimer60"
+                    android:layout_width="0dp"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#1E293B"
+                    android:text="60분"
+                    android:textAllCaps="false"
+                    android:textColor="#E2E8F0"
+                    android:textSize="11.5sp" />
+            </LinearLayout>
         </LinearLayout>
 
         <!-- 핵심 토글 설정 카드 -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
+            android:layout_marginTop="12dp"
             android:background="@drawable/bg_card_dark"
             android:orientation="vertical"
             android:padding="14dp">
 
-            <!-- 1. 광고 0초 완벽 제거 -->
+            <!-- 1. 광고 0초 제거 & 계속 시청 자동 확인 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingTop="4dp"
-                android:paddingBottom="10dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="8dp">
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -140,18 +233,18 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="광고 0초 완벽 제거"
+                        android:text="광고 0초 제거 &amp; '계속 시청' 자동 응답"
                         android:textColor="#F8FAFC"
-                        android:textSize="14sp"
+                        android:textSize="13.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="영상 시작 전/중간 광고 즉시 스킵 및 피드 스폰서 배너 차단"
+                        android:text="JSON 광고 슬롯 0초 제거 및 장시간 음악 재생 시 자동 일시정지 팝업 해제"
                         android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.SwitchCompat
@@ -172,8 +265,8 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp">
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -186,7 +279,7 @@
                         android:layout_height="wrap_content"
                         android:text="쇼츠(Shorts) 완벽 숨김"
                         android:textColor="#F8FAFC"
-                        android:textSize="14sp"
+                        android:textSize="13.5sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -195,7 +288,7 @@
                         android:layout_marginTop="2dp"
                         android:text="하단 Shorts 탭과 피드 내 쇼츠 선반(Shelf) 전체를 화면에서 삭제"
                         android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.SwitchCompat
@@ -210,14 +303,146 @@
                 android:layout_height="1dp"
                 android:background="#22222C" />
 
-            <!-- 3. 백그라운드(화면 꺼짐) 재생 -->
+            <!-- 3. 뒤로가기 시 드래그형 미니 영상 PiP 전환 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp">
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="뒤로가기 시 드래그형 미니 영상 PiP 전환"
+                        android:textColor="#F8FAFC"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="0초 무중단으로 우측 하단 미니 영상으로 축소되며 홈 탐색과 동시 시청 가능"
+                        android:textColor="#94A3B8"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchKeepMiniBarOnBack"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#22222C" />
+
+            <!-- 4. 고화질(1080p/720p) 자동 우선 고정 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="고화질(1080p / 720p) 자동 우선 고정"
+                        android:textColor="#F8FAFC"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="모바일 웹 특유의 360p/480p 화질 저하를 막고 선명한 고화질로 자동 시작"
+                        android:textColor="#94A3B8"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchAutoHighQuality"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#22222C" />
+
+            <!-- 5. 화면 길게 눌러 2배속 재생 & 엔드스크린 제거 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="길게 눌러 2배속 재생 &amp; 후반 추천카드 제거"
+                        android:textColor="#F8FAFC"
+                        android:textSize="13.5sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="영상을 꾹 누르는 동안 2.0배속 재생 및 영상 끝부분 가림막 카드 숨김"
+                        android:textColor="#94A3B8"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <androidx.appcompat.widget.SwitchCompat
+                    android:id="@+id/switchLongPress2x"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:checked="true" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#22222C" />
+
+            <!-- 6. 백그라운드(화면 꺼짐) 재생 & 홈 버튼 시스템 PiP -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="8dp"
+                android:paddingBottom="8dp">
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -230,16 +455,16 @@
                         android:layout_height="wrap_content"
                         android:text="백그라운드 &amp; 화면 꺼짐 재생"
                         android:textColor="#F8FAFC"
-                        android:textSize="14sp"
+                        android:textSize="13.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Visibility 우회 및 미디어 알림바 컨트롤러로 화면을 꺼도 음악/영상 유지"
+                        android:text="화면을 꺼도 미디어 알림바 컨트롤러로 음악/영상 재생 유지"
                         android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.SwitchCompat
@@ -254,14 +479,14 @@
                 android:layout_height="1dp"
                 android:background="#22222C" />
 
-            <!-- 4. 홈 버튼 이동 시 자동 PiP 진입 -->
+            <!-- 7. 홈 버튼 이동 시 자동 시스템 PiP 진입 -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingTop="10dp"
-                android:paddingBottom="10dp">
+                android:paddingTop="8dp"
+                android:paddingBottom="2dp">
 
                 <LinearLayout
                     android:layout_width="0dp"
@@ -272,66 +497,22 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="자동 네이티브 PiP 팝업 모드"
+                        android:text="홈 버튼 전환 시 시스템 16:9 PiP 팝업"
                         android:textColor="#F8FAFC"
-                        android:textSize="14sp"
+                        android:textSize="13.5sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="영상 재생 중 홈 버튼을 누르면 16:9 팝업 플레이어로 자동 전환"
+                        android:text="다른 앱을 사용할 때도 16:9 시스템 팝업 플레이어로 자동 전환"
                         android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
+                        android:textSize="11sp" />
                 </LinearLayout>
 
                 <androidx.appcompat.widget.SwitchCompat
                     android:id="@+id/switchAutoPip"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true" />
-            </LinearLayout>
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="#22222C" />
-
-            <!-- 5. 뒤로가기 시 백그라운드 미니바 유지 -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingTop="10dp"
-                android:paddingBottom="4dp">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="뒤로가기 시 미니바 &amp; 재생 유지"
-                        android:textColor="#F8FAFC"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:text="시청(/watch) 중 뒤로가기 시 앱 종료 없이 이전 목록으로 돌아가며 미니바 표시"
-                        android:textColor="#94A3B8"
-                        android:textSize="11.5sp" />
-                </LinearLayout>
-
-                <androidx.appcompat.widget.SwitchCompat
-                    android:id="@+id/switchKeepMiniBarOnBack"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true" />
@@ -342,7 +523,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:layout_marginBottom="8dp"
             android:text="세션 · 쿠키 · 캐시 관리"
             android:textColor="#94A3B8"
@@ -358,7 +539,7 @@
             <Button
                 android:id="@+id/btnFlushCookies"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
@@ -371,11 +552,11 @@
             <Button
                 android:id="@+id/btnEnterPipNow"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="#1E293B"
-                android:text="즉시 PiP 팝업 전환"
+                android:text="즉시 시스템 PiP 전환"
                 android:textAllCaps="false"
                 android:textColor="#10B981"
                 android:textSize="12sp"
@@ -392,7 +573,7 @@
             <Button
                 android:id="@+id/btnClearCacheOnly"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="#181820"
@@ -404,7 +585,7 @@
             <Button
                 android:id="@+id/btnClearAllCookies"
                 android:layout_width="0dp"
-                android:layout_height="44dp"
+                android:layout_height="42dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:backgroundTint="#2A1218"

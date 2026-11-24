@@ -30,25 +30,32 @@ jobs:
       - name: Build APK
         run: |
           gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v3.apk
+          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v4.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YouPlayer-KR-v3-APK
-          path: YouPlayer-KR-v3.apk
+          name: YouPlayer-KR-v4-APK
+          path: YouPlayer-KR-v4.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.3
-          name: "YouPlayer KR v3 (v1.0.3 - 뒤로가기 시 무조건 홈 직행 + 미니영상 유지 & 스크롤 미리보기 간섭 차단)"
+          tag_name: v1.0.4
+          name: "YouPlayer KR v4 (v1.0.4 - 네이티브 2계층 분리 구조 · 0초 무중단 드래그 미니영상 · 6대 편의 장치)"
           body: |
-            ### 📱 YouPlayer KR v3 (`YouPlayer-KR-v3.apk`) 패치 내역
-            1. **재생목록 및 다중 영상 시청 후 뒤로가기 시 이전 영상 대신 '홈 화면' 직행:**
-               - 여러 영상을 연속으로 봤거나 재생목록을 듣던 중에도 뒤로가기를 누르면 이전 영상 히스토리로 되돌아가지 않고 **곧바로 홈 화면(`/`)으로 이동하면서 현재 보던 영상을 우측 하단 미니 영상 PiP로 유지**합니다.
-            2. **홈/검색 스크롤 시 다른 영상 미리보기 자동재생 차단 (미니 영상 절대 우선):**
-               - 미니 영상 PiP를 켜둔 채 홈 피드나 검색 결과를 스크롤할 때, 썸네일 인라인 미리보기 자동재생이 작동해 미니 영상 재생을 가로채거나 음소거시키던 현상을 원천 차단(`ytcfg` 인라인 플래그 해제 + `#movie_player` 로드 메서드 잠금)하여 사용자가 직접 새 영상을 클릭하기 전까지 미니 영상이 끊김 없이 최우선 재생됩니다.
-          files: YouPlayer-KR-v3.apk
+            ### 📱 YouPlayer KR v4 (`YouPlayer-KR-v4.apk`) 메이저 업데이트 내역
+            1. **네이티브 2계층 분리 아키텍처 (`browseWebView` + `playerWebView` 독립 구조):**
+               - 탐색 전용 뷰(1계층)와 영상 재생 전용 뷰(2계층)를 물리적으로 분리했습니다.
+               - 뒤로가기를 누르면 영상 페이지를 이동하지 않고 네이티브 컨테이너 크기만 우측 하단 `16:9` 미니 팝업창(`196dp × 110dp`)으로 즉시 줄어들어 **뒤로가기 시 0.00초 무중단 전환(살짝 멈추는 현상 완전 제거)**을 달성했습니다.
+               - 홈 피드 스크롤과 미니 영상이 별개의 뷰에서 동작하므로 **홈/검색 스크롤 시 다른 영상 미리보기 때문에 미니 영상이 멈추는 현상이 0%로 원천 차단**됩니다.
+            2. **6대 매끄러운 편의 장치 추가:**
+               - **미니 영상창 자유 드래그 이동 & 원탭 확대:** 손가락으로 미니 영상창을 원하는 위치로 드래그해 옮기거나, 한 번 탭해 즉시 전체 화면으로 확대할 수 있습니다.
+               - **'계속 시청하시겠습니까?' 자동 응답:** 긴 음악이나 플레이리스트 감상 시 자동 일시정지 팝업을 즉시 해제합니다.
+               - **고화질(1080p / 720p) 자동 우선 고정:** 모바일 웹 특유의 360p/480p 화질 저하를 방지합니다.
+               - **길게 눌러 2.0배속 쾌속 재생:** 영상 화면을 길게 누르는 동안 2.0배속으로 빠르게 재생됩니다.
+               - **영상 후반부 추천 카드(End-screen) 및 앱 열기 배너 제거.**
+               - **취침 예약 타이머 (15분 / 30분 / 60분):** 설정 시트에서 지정한 시간 후 자동 정지합니다.
+          files: YouPlayer-KR-v4.apk
           prerelease: false
           make_latest: true
