@@ -13,10 +13,16 @@ import android.webkit.WebView
 class YouPlayerWebView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null,
-    defStyleAttr: Int = 0
+    defStyleAttr: Int = android.R.attr.webViewStyle
 ) : WebView(context, attrs, defStyleAttr) {
 
     var allowBackgroundPlayback: Boolean = true
+
+    init {
+        // defStyleAttr가 누락되거나 커스텀 테마 사용 시에도 입력창 포커스 및 키보드 타이핑이 정상 동작하도록 보장
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
 
     override fun onWindowVisibilityChanged(visibility: Int) {
         if (allowBackgroundPlayback && visibility != View.VISIBLE) {
