@@ -1,0 +1,1280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouPlayer KR — 다크 미니멀 유튜브 플레이어 인터랙티브 프리뷰</title>
+  <style>
+    :root {
+      --true-black: #000000;
+      --surface-dark: #0b0b0f;
+      --card-dark: #14141a;
+      --border-dark: #23232e;
+      --accent-red: #ff2442;
+      --emerald: #10b981;
+      --sky: #38bdf8;
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+      --text-muted: #64748b;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      user-select: none;
+    }
+
+    body {
+      background: radial-gradient(circle at 20% 15%, #161622 0%, #07070a 65%);
+      color: var(--text-primary);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 28px 20px;
+      gap: 36px;
+      flex-wrap: wrap;
+    }
+
+    /* 좌측 기능 시뮬레이션 가이드 패널 */
+    .guide-panel {
+      max-width: 440px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .badge-version {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      color: var(--emerald);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+
+    .guide-title {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.25;
+    }
+
+    .guide-title span {
+      color: var(--accent-red);
+    }
+
+    .guide-desc {
+      color: var(--text-secondary);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .feature-card {
+      background: rgba(20, 20, 26, 0.9);
+      border: 1px solid var(--border-dark);
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .feature-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .feature-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 8px;
+      background: rgba(255, 36, 66, 0.15);
+      border: 1px solid rgba(255, 36, 66, 0.4);
+      color: var(--accent-red);
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .feature-text h4 {
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }
+
+    .feature-text p {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+
+    .sim-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .sim-btn {
+      background: #181822;
+      border: 1px solid #2c2c3a;
+      color: var(--text-primary);
+      padding: 11px 12px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-align: center;
+    }
+
+    .sim-btn:hover {
+      background: #222230;
+      border-color: #3f3f52;
+    }
+
+    .sim-btn.primary {
+      background: rgba(16, 185, 129, 0.15);
+      border-color: rgba(16, 185, 129, 0.45);
+      color: var(--emerald);
+    }
+
+    /* 우측 안드로이드 스마트폰 프레임 */
+    .phone-frame {
+      width: 390px;
+      height: 800px;
+      background: var(--true-black);
+      border-radius: 44px;
+      border: 10px solid #1e1e26;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85), 0 0 0 1px #2e2e3a;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 안드로이드 상태바 */
+    .status-bar {
+      height: 30px;
+      background: #000000;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0 20px;
+      font-size: 11.5px;
+      color: #cbd5e1;
+      font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    /* 상단 트루블랙 컨트롤 바 (activity_main.xml 동일 구조) */
+    .top-control-bar {
+      height: 48px;
+      background: #000000;
+      border-bottom: 1px solid #181820;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px 0 12px;
+      flex-shrink: 0;
+    }
+
+    .brand-header {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .brand-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--accent-red);
+      border-radius: 2px;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .top-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chip-badge {
+      height: 26px;
+      padding: 0 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .chip-badge.active {
+      background: rgba(16, 185, 129, 0.13);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: var(--emerald);
+    }
+
+    .chip-badge.inactive {
+      background: #16161b;
+      border: 1px solid #2a2a35;
+      color: var(--text-secondary);
+    }
+
+    .icon-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: none;
+      background: transparent;
+      color: #e2e8f0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover {
+      background: #16161f;
+    }
+
+    /* 중앙 유튜브 모바일 웹뷰 영역 */
+    .webview-viewport {
+      flex: 1;
+      background: #000000;
+      overflow-y: auto;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .webview-viewport::-webkit-scrollbar {
+      width: 4px;
+    }
+    .webview-viewport::-webkit-scrollbar-thumb {
+      background: #22222c;
+      border-radius: 4px;
+    }
+
+    /* 유튜브 상단 계정 로그인 상태 바 */
+    .ytm-header {
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid #14141c;
+    }
+
+    .ytm-logo {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+      font-size: 14px;
+    }
+
+    .ytm-logo-icon {
+      background: #ff0033;
+      color: #fff;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    .google-session-pill {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #14141d;
+      border: 1px solid #252534;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      color: #cbd5e1;
+    }
+
+    .avatar-circle {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 800;
+      color: #fff;
+    }
+
+    /* 홈 피드 뷰 */
+    #homeFeedView {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .video-card {
+      background: #0b0b10;
+      border: 1px solid #1b1b24;
+      border-radius: 14px;
+      overflow: hidden;
+      cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+
+    .video-card:hover {
+      border-color: #333344;
+    }
+
+    .thumb-box {
+      height: 175px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .thumb-1 {
+      background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #31102f 100%);
+    }
+
+    .thumb-2 {
+      background: linear-gradient(135deg, #052e16 0%, #064e3b 55%, #0f172a 100%);
+    }
+
+    .play-overlay {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+
+    .duration-tag {
+      position: absolute;
+      right: 10px;
+      bottom: 10px;
+      background: rgba(0, 0, 0, 0.85);
+      padding: 3px 7px;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .adfree-tag {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      background: rgba(16, 185, 129, 0.9);
+      color: #042f2e;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 800;
+    }
+
+    .video-meta {
+      padding: 12px;
+    }
+
+    .video-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      line-height: 1.4;
+      margin-bottom: 4px;
+    }
+
+    .video-sub {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+
+    /* 피드 중간 쇼츠 선반 (Shorts Shelf) */
+    .shorts-shelf {
+      background: #0d0d13;
+      border: 1px dashed #2b2b3a;
+      border-radius: 14px;
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .shorts-shelf-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 800;
+    }
+
+    .shorts-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .short-card {
+      height: 130px;
+      border-radius: 10px;
+      background: linear-gradient(160deg, #3b0764, #1e1b4b);
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    /* 영상 시청 (/watch) 화면 */
+    #watchPageView {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+    }
+
+    .player-stage {
+      height: 215px;
+      background: linear-gradient(135deg, #090d16, #1e1b4b, #0f172a);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-bottom: 1px solid #1d1d28;
+    }
+
+    .player-fullscreen-btn {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #fff;
+      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .ad-skip-toast {
+      position: absolute;
+      left: 12px;
+      top: 12px;
+      background: rgba(16, 185, 129, 0.92);
+      color: #022c22;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+
+    .watch-details {
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .watch-action-tip {
+      background: #111118;
+      border: 1px solid #232332;
+      border-radius: 10px;
+      padding: 11px;
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+
+    /* 유튜브 모바일 내부 하단 피벗 탭바 */
+    .ytm-pivot-bar {
+      height: 42px;
+      background: #08080c;
+      border-top: 1px solid #16161f;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      font-size: 11px;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .pivot-item {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+    }
+
+    .pivot-item.active {
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    /* 뒤로가기 시 유지되는 하단 플로팅 미니바 (activity_main.xml miniPlayerBar) */
+    .mini-player-bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 50px;
+      height: 56px;
+      background: #111116;
+      border: 1px solid #2d2d3a;
+      border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.75);
+      display: none;
+      align-items: center;
+      padding: 0 8px 0 12px;
+      gap: 10px;
+      z-index: 20;
+    }
+
+    .mini-info {
+      flex: 1;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    .mini-title {
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .mini-sub {
+      font-size: 10.5px;
+      color: var(--emerald);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* 하단 트루블랙 퀵 컨트롤 바 */
+    .bottom-control-bar {
+      height: 48px;
+      background: #000000;
+      border-top: 1px solid #181820;
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      flex-shrink: 0;
+    }
+
+    .nav-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 10px;
+      color: var(--text-secondary);
+      cursor: pointer;
+    }
+
+    .nav-btn:hover {
+      background: #101016;
+      color: #fff;
+    }
+
+    /* 네이티브 16:9 PiP 플로팅 시뮬레이터 창 */
+    .pip-floating-window {
+      position: absolute;
+      right: 14px;
+      bottom: 112px;
+      width: 210px;
+      height: 118px;
+      background: linear-gradient(135deg, #1e1b4b, #0f172a);
+      border: 2px solid var(--emerald);
+      border-radius: 12px;
+      box-shadow: 0 16px 35px rgba(0, 0, 0, 0.9);
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 8px 10px;
+      z-index: 35;
+    }
+
+    .pip-top-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+      font-weight: 800;
+      color: var(--emerald);
+    }
+
+    .pip-controls-row {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 14px;
+      font-size: 13px;
+    }
+
+    /* 설정 바텀시트 오버레이 (bottom_sheet_settings.xml 동일 구조) */
+    .bottom-sheet-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      align-items: flex-end;
+      z-index: 50;
+    }
+
+    .bottom-sheet {
+      width: 100%;
+      background: #0c0c0f;
+      border-top: 1px solid #22222c;
+      border-radius: 22px 22px 0 0;
+      padding: 14px 18px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 88%;
+      overflow-y: auto;
+    }
+
+    .sheet-handle {
+      width: 40px;
+      height: 4px;
+      background: #333342;
+      border-radius: 99px;
+      margin: 0 auto 4px;
+    }
+
+    .sheet-card {
+      background: #14141a;
+      border: 1px solid #23232e;
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .setting-info h5 {
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .setting-info p {
+      font-size: 11px;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    /* 토글 스위치 */
+    .switch {
+      position: relative;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #2a2a38;
+      border-radius: 24px;
+      transition: 0.2s;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    input:checked + .slider {
+      background: var(--emerald);
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(18px);
+    }
+
+    .sheet-actions-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .sheet-btn {
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid #2b2b3a;
+      background: #181822;
+      color: #e2e8f0;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* 토스트 알림 */
+    .toast-msg {
+      position: absolute;
+      left: 50%;
+      bottom: 64px;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      color: #f8fafc;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      z-index: 80;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 좌측 설명 및 시뮬레이션 컨트롤 패널 -->
+  <div class="guide-panel">
+    <div class="badge-version">● YouPlayer KR v1.0.0 Native Android (Kotlin)</div>
+    <h1 class="guide-title">광고 0초 · 로그인 영구 유지<br /><span>YouPlayer 상위호환</span> 프리뷰</h1>
+    <p class="guide-desc">
+      기존 우회 앱의 3대 고질병(구글 로그인 풀림, 뒤로가기 시 영상 끊김/튕김, 화면 꺼짐 시 재생 멈춤)을 네이티브 Kotlin 아키텍처로 완벽 해결한 한국어 다크 미니멀 플레이어입니다.
+    </p>
+
+    <div class="feature-card">
+      <div class="feature-item">
+        <div class="feature-num">1</div>
+        <div class="feature-text">
+          <h4>구글 OAuth 로그인 영구 유지 (403 차단 방지)</h4>
+          <p>WebView의 <code>; wv</code> 토큰을 정교하게 제거한 표준 Chrome Mobile UA와 <code>CookieManager.flush()</code> 즉시 동기화로 앱 재실행 후에도 로그인과 알고리즘이 유지됩니다.</p>
+        </div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-num">2</div>
+        <div class="feature-text">
+          <h4>스마트 뒤로가기 보정 (미니바 & 백그라운드 유지)</h4>
+          <p>전체화면 중 뒤로가기 시 전체화면만 해제되며, 일반 시청(<code>/watch</code>) 중 뒤로가기 시 영상 끊김 없이 <strong>하단 미니바를 유지한 채 이전 탐색 목록</strong>으로 돌아갑니다.</p>
+        </div>
+      </div>
+      <div class="feature-item">
+        <div class="feature-num">3</div>
+        <div class="feature-text">
+          <h4>네이티브 16:9 PiP & 화면 꺼짐 백그라운드 재생</h4>
+          <p><code>onUserLeaveHint</code> 자동 PiP 전환과 <code>YouPlayerWebView</code> Visibility 우회 + <code>PlaybackForegroundService</code> 미디어 알림바를 연동했습니다.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="sim-buttons">
+      <button class="sim-btn primary" onclick="openWatchVideo('4K HDR 시그니처 재즈 플레이리스트 — 광고 없는 집중 코딩 음악', 'YouPlayer Studio KR')">
+        ▶ 영상 시청(/watch) 진입
+      </button>
+      <button class="sim-btn" onclick="simulateSmartBack()">
+        ⬅ 뒤로가기(Back) 동작 테스트
+      </button>
+      <button class="sim-btn" onclick="toggleShortsQuick()">
+        ⚡ 쇼츠(Shorts) 숨김 ON/OFF
+      </button>
+      <button class="sim-btn" onclick="togglePipPreview()">
+        🗔 16:9 네이티브 PiP 시뮬레이션
+      </button>
+      <button class="sim-btn" onclick="openSettingsSheet()" style="grid-column: span 2;">
+        ⚙ 한국어 다크 미니멀 설정 바텀시트 열기
+      </button>
+    </div>
+  </div>
+
+  <!-- 우측 안드로이드 기기 프리뷰 -->
+  <div class="phone-frame">
+    <!-- 상단 상태바 -->
+    <div class="status-bar">
+      <span>11:15</span>
+      <span id="fgServiceBadge" style="color: var(--emerald); font-size: 10.5px;">🎧 Foreground 미디어 서비스 활성</span>
+      <span>5G 100%</span>
+    </div>
+
+    <!-- 상단 트루블랙 컨트롤 바 -->
+    <div class="top-control-bar" id="topControlBar">
+      <div class="brand-header" onclick="goHomeFeed()">
+        <div class="brand-dot"></div>
+        <span class="brand-name">YouPlayer</span>
+      </div>
+
+      <div class="top-badges">
+        <div id="badgeAdBlock" class="chip-badge active" onclick="openSettingsSheet()">광고차단 ON · 14</div>
+        <div id="badgeShorts" class="chip-badge active" onclick="toggleShortsQuick()">쇼츠숨김 ON</div>
+        <button class="icon-btn" title="PiP 모드" onclick="togglePipPreview()">🗔</button>
+        <button class="icon-btn" title="설정" onclick="openSettingsSheet()">⚙</button>
+      </div>
+    </div>
+
+    <!-- 메인 WebView 뷰포트 -->
+    <div class="webview-viewport">
+      <!-- 유튜브 헤더 & 로그인 유지 표시 -->
+      <div class="ytm-header">
+        <div class="ytm-logo">
+          <span class="ytm-logo-icon">▶</span>
+          <span>YouTube KR</span>
+        </div>
+        <div class="google-session-pill">
+          <span class="avatar-circle">A</span>
+          <span>구글 로그인 유지됨 (쿠키 동기화)</span>
+        </div>
+      </div>
+
+      <!-- 1) 홈 피드 화면 -->
+      <div id="homeFeedView">
+        <div class="video-card" onclick="openWatchVideo('4K HDR 시그니처 재즈 플레이리스트 — 광고 없는 집중 코딩 음악', 'YouPlayer Studio KR')">
+          <div class="thumb-box thumb-1">
+            <span class="adfree-tag">⚡ 프리롤 광고 0초 스킵됨</span>
+            <div class="play-overlay">▶</div>
+            <span class="duration-tag">1:42:18</span>
+          </div>
+          <div class="video-meta">
+            <div class="video-title">4K HDR 시그니처 재즈 플레이리스트 — 광고 없는 집중 코딩 음악</div>
+            <div class="video-sub">YouPlayer Studio KR · 조회수 48만회 · 2시간 전</div>
+          </div>
+        </div>
+
+        <!-- 쇼츠 선반 (기본 숨김: 쇼츠숨김 OFF 시 표시) -->
+        <div id="shortsShelfInFeed" class="shorts-shelf">
+          <div class="shorts-shelf-header">
+            <span style="color: var(--accent-red);">⚡ Shorts 선반 (피드 내 쇼츠)</span>
+            <span style="font-size: 11px; color: var(--text-secondary);">토글로 즉시 제거 가능</span>
+          </div>
+          <div class="shorts-grid">
+            <div class="short-card">1분 요약 테크 뉴스</div>
+            <div class="short-card">초간단 에스프레소 레시피</div>
+            <div class="short-card">데스크 셋업 투어</div>
+          </div>
+        </div>
+
+        <div class="video-card" onclick="openWatchVideo('안드로이드 네이티브 Kotlin 아키텍처 딥다이브 & 성능 최적화', 'Tech Archive Korea')">
+          <div class="thumb-box thumb-2">
+            <span class="adfree-tag">🛡️ 스폰서 배너 제거됨</span>
+            <div class="play-overlay">▶</div>
+            <span class="duration-tag">28:45</span>
+          </div>
+          <div class="video-meta">
+            <div class="video-title">안드로이드 네이티브 Kotlin 아키텍처 딥다이브 & 성능 최적화</div>
+            <div class="video-sub">Tech Archive Korea · 조회수 12만회 · 1일 전</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2) 영상 시청 (/watch) 화면 -->
+      <div id="watchPageView">
+        <div class="player-stage" id="playerStage">
+          <span class="ad-skip-toast">✓ 시작/중간 광고 0초 자동 제거 완료</span>
+          <div style="font-size: 38px; cursor: pointer;" id="mainPlayerIcon" onclick="togglePlayState()">⏸</div>
+          <div style="font-size: 12px; color: #cbd5e1; margin-top: 8px;" id="playerModeLabel">
+            일반 영상 시청 중 (/watch) · 화면을 꺼도 재생 유지
+          </div>
+          <button class="player-fullscreen-btn" id="btnToggleFullscreen" onclick="toggleFullscreenSim()">
+            ⛶ 전체화면 전환
+          </button>
+        </div>
+
+        <div class="watch-details">
+          <div class="video-title" id="watchTitle" style="font-size: 15px;">
+            4K HDR 시그니처 재즈 플레이리스트 — 광고 없는 집중 코딩 음악
+          </div>
+          <div class="video-sub" id="watchChannel">
+            YouPlayer Studio KR · 구독자 32.4만명 · 백그라운드 오디오 연동됨
+          </div>
+
+          <div class="watch-action-tip">
+            💡 <strong>스마트 뒤로가기 테스트:</strong><br />
+            • 지금 하단의 <strong>[뒤로]</strong> 버튼을 누르면 영상이 끊기지 않고 <strong>하단 미니 플레이어 바</strong>로 유지된 채 직전 탐색 목록으로 자연스럽게 돌아갑니다.<br />
+            • <strong>[전체화면 전환]</strong> 후 뒤로가기를 누르면 전체화면만 부드럽게 해제됩니다.
+          </div>
+        </div>
+      </div>
+
+      <!-- 플로팅 백그라운드 미니바 (/watch 에서 뒤로가기 시 탐색 목록 위에 표시) -->
+      <div class="mini-player-bar" id="miniPlayerBar">
+        <span style="font-size: 18px;">🎧</span>
+        <div class="mini-info" onclick="restoreWatchFromMiniBar()">
+          <div class="mini-title" id="miniBarTitle">4K HDR 시그니처 재즈 플레이리스트</div>
+          <div class="mini-sub">이전 목록 탐색 중 · 터치하여 영상 화면 복귀</div>
+        </div>
+        <div class="chip-badge active" onclick="restoreWatchFromMiniBar()">영상 복귀</div>
+        <button class="icon-btn" id="miniPlayBtn" onclick="togglePlayState()">⏸</button>
+        <button class="icon-btn" onclick="closeMiniBar()">✕</button>
+      </div>
+
+      <!-- 16:9 네이티브 PiP 팝업 시뮬레이션 -->
+      <div class="pip-floating-window" id="pipWindow">
+        <div class="pip-top-row">
+          <span>16:9 네이티브 PiP 모드</span>
+          <span style="cursor: pointer; color: #fff;" onclick="togglePipPreview()">복귀 ⤢</span>
+        </div>
+        <div style="font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" id="pipVideoTitle">
+          4K HDR 시그니처 재즈 플레이리스트
+        </div>
+        <div class="pip-controls-row">
+          <span style="cursor: pointer;" onclick="showToast('-10초 되감기')">⏪ -10s</span>
+          <span style="cursor: pointer; font-size: 16px;" onclick="togglePlayState()">⏯</span>
+          <span style="cursor: pointer;" onclick="showToast('+10초 빨리감기')">+10s ⏩</span>
+        </div>
+      </div>
+
+      <!-- 유튜브 내부 하단 피벗 바 (쇼츠 숨김 ON 시 Shorts 탭 완전 제거) -->
+      <div class="ytm-pivot-bar">
+        <div class="pivot-item active" onclick="goHomeFeed()">🏠 홈</div>
+        <div class="pivot-item" id="pivotShortsTab" style="display: none; color: var(--accent-red);">⚡ Shorts</div>
+        <div class="pivot-item" onclick="showToast('내 구독 피드 (로그인 유지됨)')">📺 구독</div>
+        <div class="pivot-item" onclick="showToast('내 보관함 · 시청 기록')">📁 나</div>
+      </div>
+    </div>
+
+    <!-- 하단 트루블랙 네이티브 컨트롤 바 -->
+    <div class="bottom-control-bar">
+      <div class="nav-btn" onclick="simulateSmartBack()">
+        <span>⬅</span>
+        <span>뒤로</span>
+      </div>
+      <div class="nav-btn" onclick="goHomeFeed()">
+        <span>🏠</span>
+        <span>홈 피드</span>
+      </div>
+      <div class="nav-btn" onclick="toggleBgPlayQuick()">
+        <span>🎧</span>
+        <span id="navBgLabel" style="color: var(--emerald); font-weight: 700;">백그라운드 ON</span>
+      </div>
+      <div class="nav-btn" onclick="showToast('쿠키 동기화 및 새로고침 완료')">
+        <span>🔄</span>
+        <span>새로고침</span>
+      </div>
+      <div class="nav-btn" onclick="openSettingsSheet()">
+        <span>⚙</span>
+        <span>플레이어 설정</span>
+      </div>
+    </div>
+
+    <!-- 한국어 다크 미니멀 설정 바텀시트 -->
+    <div class="bottom-sheet-backdrop" id="settingsBackdrop" onclick="closeSettingsSheet(event)">
+      <div class="bottom-sheet" onclick="event.stopPropagation()">
+        <div class="sheet-handle"></div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <div>
+            <div style="font-size: 16px; font-weight: 800;">YouPlayer KR 컨트롤 센터</div>
+            <div style="font-size: 11px; color: var(--text-secondary);">광고 0초 제거 · 로그인 영구 유지 · 네이티브 PiP · 백그라운드 재생</div>
+          </div>
+          <button class="icon-btn" onclick="closeSettingsSheet()">✕</button>
+        </div>
+
+        <div class="sheet-card">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-size: 12.5px; font-weight: 800; color: var(--emerald);">🛡️ 광고 0초 차단 엔진 활성화됨</span>
+            <span style="font-size: 11.5px; font-weight: 700;" id="sheetAdCount">누적 14건 차단</span>
+          </div>
+          <div style="font-size: 11px; color: var(--text-secondary);">
+            • Google OAuth 표준 Chrome UA 적용됨 (403 차단 방지 & 영구 쿠키 동기화)
+          </div>
+        </div>
+
+        <div class="sheet-card">
+          <div class="setting-row">
+            <div class="setting-info">
+              <h5>광고 0초 완벽 제거</h5>
+              <p>영상 시작 전/중간 광고 즉시 스킵 및 피드 스폰서 배너 차단</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkAdBlock" checked onchange="syncFromSheet()" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h5>쇼츠(Shorts) 완벽 숨김</h5>
+              <p>하단 Shorts 탭과 피드 내 쇼츠 선반(Shelf) 전체를 화면에서 삭제</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkHideShorts" checked onchange="syncFromSheet()" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h5>백그라운드 & 화면 꺼짐 재생</h5>
+              <p>Visibility 우회 및 미디어 알림바 컨트롤러로 화면을 꺼도 재생 유지</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkBgPlay" checked onchange="syncFromSheet()" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h5>자동 네이티브 PiP 팝업 모드</h5>
+              <p>영상 재생 중 홈 버튼을 누르면 16:9 팝업 플레이어로 자동 전환</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkAutoPip" checked onchange="syncFromSheet()" />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="setting-row">
+            <div class="setting-info">
+              <h5>뒤로가기 시 미니바 & 재생 유지</h5>
+              <p>시청(/watch) 중 뒤로가기 시 앱 종료 없이 이전 목록으로 돌아가며 미니바 표시</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="chkKeepMini" checked onchange="syncFromSheet()" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="sheet-actions-grid">
+          <button class="sheet-btn" style="color: var(--sky);" onclick="showToast('CookieManager.flush() 영구 저장 완료!')">
+            로그인 쿠키 강제 저장
+          </button>
+          <button class="sheet-btn" style="color: var(--emerald);" onclick="closeSettingsSheet(); togglePipPreview();">
+            즉시 PiP 팝업 전환
+          </button>
+          <button class="sheet-btn" onclick="showToast('로그인 쿠키를 보존하고 웹 캐시만 정리했습니다.')">
+            웹 캐시만 정리 (로그인 유지)
+          </button>
+          <button class="sheet-btn" style="color: #fb7185;" onclick="showToast('쿠키 및 세션 초기화 시뮬레이션')">
+            쿠키·로그인 전체 초기화
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 토스트 메시지 -->
+    <div class="toast-msg" id="toastMsg"></div>
+  </div>
+
+  <script>
+    const state = {
+      adBlock: true,
+      hideShorts: true,
+      bgPlay: true,
+      autoPip: true,
+      keepMiniOnBack: true,
+      onWatchPage: false,
+      isFullscreen: false,
+      isPlaying: true,
+      isPip: false,
+      currentTitle: '4K HDR 시그니처 재즈 플레이리스트 — 광고 없는 집중 코딩 음악',
+      currentChannel: 'YouPlayer Studio KR'
+    };
+
+    function showToast(msg) {
+      const el = document.getElementById('toastMsg');
+      el.textContent = msg;
+      el.style.display = 'block';
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => {
+        el.style.display = 'none';
+      }, 2200);
+    }
+
+    function openWatchVideo(title, channel) {
+      state.currentTitle = title;
+      state.currentChannel = channel;
+      state.onWatchPage = true;
+      state.isPlaying = true;
+      document.getElementById('watchTitle').textContent = title;
+      document.getElementById('watchChannel').textContent = channel + ' · 백그라운드 오디오 연동됨';
+      document.getElementById('miniBarTitle').textContent = title;
+      document.getElementById('pipVideoTitle').textContent = title;
+
+      document.getElementById('homeFeedView').style.display = 'none';
+      document.getElementById('watchPageView').style.display = 'flex';
+      document.getElementById('miniPlayerBar').style.display = 'none';
+      updatePlayerIcons();
+      showToast('영상 시청(/watch) 진입 — 광고 0초 자동 스킵됨');
+    }
+
+    function goHomeFeed() {
+      state.onWatchPage = false;
+      state.isFullscreen = false;
+      document.getElementById('watchPageView').style.display = 'none';
+      document.getElementById('homeFeedView').style.display = 'flex';
+    }
+
+    function toggleFullscreenSim() {
+      state.isFullscreen = !state.isFullscreen;
+      const stage = document.getElementById('playerStage');
+      const btn = document.getElementById('btnToggleFullscreen');
+      const label = document.getElementById('playerModeLabel');
+      if (state.isFullscreen) {
+        stage.style.height = '360px';
+        stage.style.border = '2px solid var(--accent-red)';
+        btn.textContent = '⛶ 전체화면 해제';
+        label.textContent = '전체화면 시청 중 (뒤로가기 클릭 시 전체화면만 해제됨)';
+        showToast('전체화면 진입 — 뒤로가기를 누르면 전체화면만 해제됩니다.');
+      } else {
+        stage.style.height = '215px';
+        stage.style.border = 'none';
+        btn.textContent = '⛶ 전체화면 전환';
+        label.textContent = '일반 영상 시청 중 (/watch) · 화면을 꺼도 재생 유지';
+      }
+    }
+
+    function simulateSmartBack() {
+      // 1) 설정 시트가 열려 있으면 닫기
+      const sheet = document.getElementById('settingsBackdrop');
+      if (sheet.style.display === 'flex') {
+        closeSettingsSheet();
+        return;
+      }
+      // 2) 전체화면 중이면 전체화면만 해제
+      if (state.onWatchPage && state.isFullscreen) {
+        toggleFullscreenSim();
+        showToast('뒤로가기: 전체화면만 해제되고 영상 재생이 계속 유지됩니다.');
+        return;
+      }
+      // 3) 일반 영상 시청(/watch) 중이면 직전 목록으로 복귀 + 미니바 유지
+      if (state.onWatchPage) {
+        goHomeFeed();
+        if (state.keepMiniOnBack) {
+          document.getElementById('miniPlayerBar').style.display = 'flex';
+          showToast('뒤로가기: 백그라운드 오디오/미니바를 유지한 채 이전 탐색 목록으로 복귀!');
+        } else {
+          showToast('뒤로가기: 이전 탐색 목록으로 복귀');
+        }
+        return;
+      }
+      // 4) 홈 피드 최상단
+      showToast('최상위 목록입니다. (2초 내 한 번 더 누르면 안전하게 종료)');
+    }
+
+    function restoreWatchFromMiniBar() {
+      openWatchVideo(state.currentTitle, state.currentChannel);
+      showToast('미니바에서 영상 시청 화면으로 끊김 없이 복귀했습니다.');
+    }
+
+    function closeMiniBar() {
+      document.getElementById('miniPlayerBar').style.display = 'none';
+      state.isPlaying = false;
+      showToast('백그라운드 미니바 재생을 종료했습니다.');
+    }
+
+    function togglePlayState() {
+      state.isPlaying = !state.isPlaying;
+      updatePlayerIcons();
+      showToast(state.isPlaying ? '재생 재개' : '일시정지');
+    }
+
+    function updatePlayerIcons() {
+      const icon = state.isPlaying ? '⏸' : '▶';
+      document.getElementById('mainPlayerIcon').textContent = icon;
+      document.getElementById('miniPlayBtn').textContent = icon;
+    }
+
+    function toggleShortsQuick() {
+      state.hideShorts = !state.hideShorts;
+      document.getElementById('chkHideShorts').checked = state.hideShorts;
+      applyUiState();
+      showToast(state.hideShorts ? '쇼츠(Shorts) 탭과 피드 선반이 완전히 삭제되었습니다.' : '쇼츠(Shorts)가 다시 표시됩니다.');
+    }
+
+    function toggleBgPlayQuick() {
+      state.bgPlay = !state.bgPlay;
+      document.getElementById('chkBgPlay').checked = state.bgPlay;
+      applyUiState();
+      showToast(state.bgPlay ? '백그라운드 & 화면 꺼짐 재생 ON' : '백그라운드 재생 OFF');
+    }
+
+    function togglePipPreview() {
+      state.isPip = !state.isPip;
+      document.getElementById('pipWindow').style.display = state.isPip ? 'flex' : 'none';
+      showToast(state.isPip ? '16:9 네이티브 PiP 팝업 플레이어로 전환되었습니다.' : 'PiP 팝업 모드 해제');
+    }
+
+    function openSettingsSheet() {
+      document.getElementById('settingsBackdrop').style.display = 'flex';
+    }
+
+    function closeSettingsSheet() {
+      document.getElementById('settingsBackdrop').style.display = 'none';
+    }
+
+    function syncFromSheet() {
+      state.adBlock = document.getElementById('chkAdBlock').checked;
+      state.hideShorts = document.getElementById('chkHideShorts').checked;
+      state.bgPlay = document.getElementById('chkBgPlay').checked;
+      state.autoPip = document.getElementById('chkAutoPip').checked;
+      state.keepMiniOnBack = document.getElementById('chkKeepMini').checked;
+      applyUiState();
+    }
+
+    function applyUiState() {
+      // 광고 차단 배지
+      const badgeAd = document.getElementById('badgeAdBlock');
+      badgeAd.textContent = state.adBlock ? '광고차단 ON · 14' : '광고차단 OFF';
+      badgeAd.className = 'chip-badge ' + (state.adBlock ? 'active' : 'inactive');
+
+      // 쇼츠 숨김 배지 & DOM 반영
+      const badgeShorts = document.getElementById('badgeShorts');
+      badgeShorts.textContent = state.hideShorts ? '쇼츠숨김 ON' : '쇼츠표시 중';
+      badgeShorts.className = 'chip-badge ' + (state.hideShorts ? 'active' : 'inactive');
+      document.getElementById('shortsShelfInFeed').style.display = state.hideShorts ? 'none' : 'flex';
+      document.getElementById('pivotShortsTab').style.display = state.hideShorts ? 'none' : 'flex';
+
+      // 백그라운드 재생 상태
+      const navBg = document.getElementById('navBgLabel');
+      navBg.textContent = state.bgPlay ? '백그라운드 ON' : '백그라운드 OFF';
+      navBg.style.color = state.bgPlay ? 'var(--emerald)' : 'var(--text-secondary)';
+      document.getElementById('fgServiceBadge').style.display = state.bgPlay ? 'inline' : 'none';
+    }
+
+    applyUiState();
+  </script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+name: Build & Release YouPlayer KR APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build APK
+        run: |
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouPlayer-KR-APK
+          path: YouPlayer-KR.apk
+
+      - name: Publish APK to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "YouPlayer KR v1.0.0 (광고 0초 · 로그인 영구 유지 · 네이티브 PiP & 백그라운드 재생)"
+          body: |
+            ### 📱 YouPlayer KR v1.0.0 정식 빌드
+            - **구글(유튜브) 로그인 영구 유지:** 표준 Chrome Mobile UA 적용으로 `403 disallowed_useragent` 차단을 방지하고 `CookieManager.flush()`로 영구 쿠키 동기화를 적용했습니다.
+            - **스마트 뒤로가기(Back) 보정:** 전체화면 중 뒤로가기 시 전체화면만 해제되며, 일반 영상 시청(`/watch`) 중 뒤로가기 시 백그라운드 오디오/미니바를 유지한 채 직전 탐색 목록(`WebView.goBack()`)으로 복귀합니다.
+            - **네이티브 16:9 PiP & 백그라운드 재생:** 홈 버튼 전환 시 자동 16:9 팝업 플레이어 진입 및 `PlaybackForegroundService` 미디어 알림바 컨트롤러를 지원합니다.
+            - **광고 0초 제거 & 쇼츠(Shorts) 숨김 토글:** 프리롤/미드롤/피드 광고 0초 제거 및 쇼츠 탭/선반 실시간 ON·OFF 스위치를 탑재했습니다.
+          files: YouPlayer-KR.apk
+          prerelease: false
+          make_latest: true

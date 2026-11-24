@@ -1,0 +1,70 @@
+package com.youplayer.kr.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+class PreferenceManager(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    var isAdBlockEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AD_BLOCK, true)
+        set(value) = prefs.edit().putBoolean(KEY_AD_BLOCK, value).apply()
+
+    var isHideShortsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_SHORTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_HIDE_SHORTS, value).apply()
+
+    var isBackgroundPlayEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BG_PLAY, true)
+        set(value) = prefs.edit().putBoolean(KEY_BG_PLAY, value).apply()
+
+    var isAutoPipEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_PIP, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_PIP, value).apply()
+
+    var isKeepMiniBarOnBackEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MINI_BAR_ON_BACK, true)
+        set(value) = prefs.edit().putBoolean(KEY_MINI_BAR_ON_BACK, value).apply()
+
+    var blockedAdsCount: Int
+        get() = prefs.getInt(KEY_BLOCKED_ADS_COUNT, 0)
+        set(value) = prefs.edit().putInt(KEY_BLOCKED_ADS_COUNT, value).apply()
+
+    var lastWatchUrl: String
+        get() = prefs.getString(KEY_LAST_WATCH_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_WATCH_URL, value).apply()
+
+    var lastVideoTitle: String
+        get() = prefs.getString(KEY_LAST_VIDEO_TITLE, "유튜브 미디어 재생") ?: "유튜브 미디어 재생"
+        set(value) = prefs.edit().putString(KEY_LAST_VIDEO_TITLE, value).apply()
+
+    var lastChannelName: String
+        get() = prefs.getString(KEY_LAST_CHANNEL_NAME, "YouPlayer KR") ?: "YouPlayer KR"
+        set(value) = prefs.edit().putString(KEY_LAST_CHANNEL_NAME, value).apply()
+
+    var lastWatchPositionSec: Float
+        get() = prefs.getFloat(KEY_LAST_WATCH_POS, 0f)
+        set(value) = prefs.edit().putFloat(KEY_LAST_WATCH_POS, value).apply()
+
+    fun incrementBlockedAds(): Int {
+        val next = blockedAdsCount + 1
+        blockedAdsCount = next
+        return next
+    }
+
+    companion object {
+        private const val PREFS_NAME = "youplayer_kr_prefs"
+        private const val KEY_AD_BLOCK = "ad_block_enabled"
+        private const val KEY_HIDE_SHORTS = "hide_shorts_enabled"
+        private const val KEY_BG_PLAY = "bg_play_enabled"
+        private const val KEY_AUTO_PIP = "auto_pip_enabled"
+        private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"
+        private const val KEY_BLOCKED_ADS_COUNT = "blocked_ads_count"
+        private const val KEY_LAST_WATCH_URL = "last_watch_url"
+        private const val KEY_LAST_VIDEO_TITLE = "last_video_title"
+        private const val KEY_LAST_CHANNEL_NAME = "last_channel_name"
+        private const val KEY_LAST_WATCH_POS = "last_watch_pos_sec"
+    }
+}

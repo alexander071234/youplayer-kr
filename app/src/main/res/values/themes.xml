@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.YouPlayerKR" parent="Theme.MaterialComponents.NoActionBar">
+        <item name="colorPrimary">#FF2442</item>
+        <item name="colorPrimaryVariant">#000000</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#10B981</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.YouPlayerKR.BottomSheetDialog</item>
+    </style>
+
+    <style name="ThemeOverlay.YouPlayerKR.BottomSheetDialog" parent="ThemeOverlay.MaterialComponents.BottomSheetDialog">
+        <item name="bottomSheetStyle">@style/Widget.YouPlayerKR.BottomSheet</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:navigationBarColor">#0C0C0F</item>
+    </style>
+
+    <style name="Widget.YouPlayerKR.BottomSheet" parent="Widget.MaterialComponents.BottomSheet.Modal">
+        <item name="backgroundTint">@android:color/transparent</item>
+    </style>
+</resources>
