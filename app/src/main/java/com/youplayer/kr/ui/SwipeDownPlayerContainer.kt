@@ -10,10 +10,13 @@ import android.widget.FrameLayout
 import kotlin.math.abs
 
 /**
- * 공식 유튜브 앱 스타일의 '상단 영상 아래로 끌어내려(Swipe-Down) 미니화면 축소' 네이티브 제스처 컨테이너.
- * - 세로 전체 시청 모드(isSwipeDownEnabled = true)에서 상단 16:9 비디오 영역을 잡고 아래로 당기면
- *   터치 이벤트를 가로채어 손가락 이동 비율(0.0f ~ 1.0f)을 매 프레임 실시간으로 전달합니다.
- * - 하단 댓글/추천 목록 스크롤이나 플레이어 가로 탐색바 조작, 길게 눌러 2배속 제스처와는 충돌하지 않습니다.
+ * YouPlayer KR v6 무리사이즈(Zero-Reflow) 스와이프 다운 & 미니 플레이어 컨테이너:
+ * - WebView의 LayoutParams(화면 해상도)를 절대 줄이지 않고(MATCH_PARENT 고정)
+ *   상단 16:9 영상 영역만 하드웨어 Outline 클리핑 + GPU Scale/Translation으로 축소합니다.
+ * - 따라서 미니화면 <-> 큰 화면 전환 시 유튜브 웹 페이지의 비율이 깨지거나 작은 화면으로 고정되는 버그가
+ *   원리적으로 0%가 됩니다.
+ * - 미니 모드(isMiniFloatingMode = true)일 때는 상단 16:9 비디오 영역(0..videoBoxHeight) 밖의 터치를
+ *   즉시 하위 레이어(1계층 홈/검색 browseWebView)로 통과시켜 탐색과 시청이 완벽히 공존합니다.
  */
 class SwipeDownPlayerContainer @JvmOverloads constructor(
     context: Context,
@@ -22,6 +25,7 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
 ) : FrameLayout(context, attrs, defStyleAttr) {
 
     var isSwipeDownEnabled: Boolean = false
+    var isMiniFloatingMode: Boolean = false
     var onSwipeProgressChanged: ((progress: Float, dyPx: Float) -> Unit)? = null
     var onSwipeReleased: ((shouldMinimize: Boolean, currentProgress: Float) -> Unit)? = null
 
@@ -32,8 +36,25 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
     private var startedInTopVideoZone: Boolean = false
     private var velocityTracker: VelocityTracker? = null
 
+    fun getTopVideoBoxHeightPx(): Int {
+        val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        return (w * 9f / 16f).toInt()
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // 미니 플로팅 모드일 때: 클리핑되어 보이는 상단 16:9 영상 영역(0..videoBoxHeight) 바깥을 터치하면
+        // 이 컨테이너가 소비하지 않고 즉시 false를 반환해 뒤쪽의 1계층 홈/검색 화면(browseWebView)이 터치되게 함!
+        if (isMiniFloatingMode) {
+            val videoH = getTopVideoBoxHeightPx()
+            if (ev.x < 0f || ev.x > width || ev.y < 0f || ev.y > videoH) {
+                return false
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
-        if (!isSwipeDownEnabled) {
+        if (isMiniFloatingMode || !isSwipeDownEnabled) {
             return super.onInterceptTouchEvent(ev)
         }
 
@@ -43,9 +64,9 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                 downY = ev.rawY
                 isDraggingDown = false
 
-                // 상단 16:9 영상 플레이어 영역(화면 가로 * 9/16 + 여유 36dp) 안에서 시작된 터치만 스와이프 축소 대상
-                val videoZoneBottom = (width * 9f / 16f) + dpToPx(36)
-                startedInTopVideoZone = ev.y in 0f..videoZoneBottom
+                // 상단 16:9 영상 플레이어 영역(높이 + 여유 28dp) 안에서 시작된 터치만 스와이프 축소 대상
+                val videoZoneBottom = getTopVideoBoxHeightPx() + dpToPx(28)
+                startedInTopVideoZone = ev.y in 0f..videoZoneBottom.toFloat()
 
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
@@ -59,7 +80,7 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                 val dy = ev.rawY - downY
 
                 // 수직 아래 방향으로 확실하게 당겼을 때만 가로채어 실시간 축소 모핑 시작
-                if (dy > touchSlop * 1.3f && dy > abs(dx) * 1.35f) {
+                if (dy > touchSlop * 1.25f && dy > abs(dx) * 1.35f) {
                     isDraggingDown = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
@@ -74,12 +95,12 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!isSwipeDownEnabled || !isDraggingDown) {
+        if (isMiniFloatingMode || !isSwipeDownEnabled || !isDraggingDown) {
             return super.onTouchEvent(event)
         }
 
         velocityTracker?.addMovement(event)
-        val maxDragDist = (height * 0.62f).coerceAtLeast(dpToPx(260).toFloat())
+        val maxDragDist = (height * 0.58f).coerceAtLeast(dpToPx(240).toFloat())
 
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
@@ -100,8 +121,7 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                 isDraggingDown = false
                 startedInTopVideoZone = false
 
-                // 18% 이상 당겼거나 아래로 빠르게 플링(750px/s 이상)한 경우 미니 화면으로 축소 확정
-                val shouldMinimize = (progress >= 0.18f) || (yVelocity > 750f && progress > 0.05f)
+                val shouldMinimize = (progress >= 0.18f) || (yVelocity > 700f && progress > 0.04f)
                 onSwipeReleased?.invoke(shouldMinimize, progress)
                 return true
             }

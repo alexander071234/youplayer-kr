@@ -30,32 +30,24 @@ jobs:
       - name: Build APK
         run: |
           gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v5.apk
+          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v6.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YouPlayer-KR-v5-APK
-          path: YouPlayer-KR-v5.apk
+          name: YouPlayer-KR-v6-APK
+          path: YouPlayer-KR-v6.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.5
-          name: "YouPlayer KR v5 (v1.0.5 - 미디어출력 썸네일·이전/다음곡 · 첫재생 즉시소리 · 스와이프 다운 미니모핑 · 3분 버퍼가속)"
+          tag_name: v1.0.6
+          name: "YouPlayer KR v6 (v1.0.6 - 미니화면 <-> 큰 화면 전환 시 비율 고착/깨짐 버그 완벽 해결)"
           body: |
-            ### 📱 YouPlayer KR v5 (`YouPlayer-KR-v5.apk`) 업데이트 내역
-            1. **미디어 출력 완성 (일시정지 시에도 유지 + 영상 썸네일 표시 + 이전/다음 영상 이동):**
-               - 영상을 멈추고 홈/다른 앱으로 나가도 상단 '미디어 출력' 패널에 흔적(세션)이 계속 유지됩니다.
-               - 현재 영상의 고화질 유튜브 썸네일(`hqdefault.jpg`)을 자동으로 받아와 미디어 출력 카드에 앨범 아트로 표시하며, **`⏮ 이전 영상` / `⏯ 재생·멈춤` / `⏭ 다음 영상`** 버튼이 완벽 작동합니다.
-            2. **첫 재생 시 '탭하여 음소거 해제' 없이 첫 0초부터 즉시 소리 출력:**
-               - 영상 시작 즉시 `#movie_player.unMute()`, `setVolume(100)`, `video.muted = false`를 강제하고 음소거 오버레이를 자동 제거하여 클릭 없이 바로 소리가 나옵니다.
-            3. **영상을 멈춘 상태에서 PiP 전환 시 자동 재생 방지:**
-               - 사용자가 화면에서 영상을 멈춘 상태(`video.paused`)를 정확히 인식하여, 멈춘 상태에서 PiP로 진입하면 마음대로 재생되지 않고 멈춘 상태를 그대로 유지합니다.
-            4. **손가락을 따라 실시간으로 내려가며 작아지는 스와이프 다운(Swipe-Down) 미니화면 전환:**
-               - 세로 화면에서 상단 영상을 아래로 끌어내리면 손가락 위치를 따라 실시간으로 창이 줄어들며 뒤쪽 홈 화면이 서서히 드러나는 60~120fps 네이티브 드래그 모핑 애니메이션(`SwipeDownPlayerContainer`)을 탑재했습니다.
-            5. **하얀색 버퍼(Readahead) 4중 초고속 대량 확보 엔진:**
-               - `dynamicReadaheadConfig` 미리 불러오기 한도를 15초 → **최대 3분(180초)**으로 확장하고, `navigator.connection` 100Mbps 고정 + `preload="auto"` + `WIFI_MODE_FULL_LOW_LATENCY` + `RENDERER_PRIORITY_IMPORTANT`를 적용해 2배속 및 10초 스킵 시 버퍼링을 최소화했습니다.
-          files: YouPlayer-KR-v5.apk
+            ### 📱 YouPlayer KR v6 (`YouPlayer-KR-v6.apk`) 패치 내역
+            - **스와이프 다운 미니화면 전환 후 다시 큰 화면으로 확대할 때 작은 화면 비율이 고착되던 버그 완벽 해결:**
+              - **원인:** 기존에는 미니화면 진입 시 WebView 컨테이너의 실제 `LayoutParams`를 `196dp × 110dp`로 줄이고 내부 CSS를 `100vw × 100vh`로 강제 변경하면서, 유튜브 모바일 웹(`m.youtube.com`)이 브라우저 창 크기가 `196×110`으로 줄어든 것으로 인식해 `<video>`와 페이지 레이아웃을 작은 화면 비율로 재계산·고착시키는 문제가 있었습니다.
+              - **해결 (무리사이즈 Zero-Reflow 클리핑 아키텍처):** 2계층 플레이어 WebView의 실제 해상도(`MATCH_PARENT × MATCH_PARENT`)와 비디오 원본 비율(`100vw × 56.25vw`)을 **단 1픽셀도 변경하지 않고**, 상단 16:9 비디오 영역만 하드웨어 `ViewOutlineProvider` 클리핑 + `pivot(0,0)` GPU Scale/Translation으로 연속 축소·확대하도록 개편했습니다. 이제 미니화면과 큰 화면을 몇 번을 오가도 화면 비율이나 레이아웃이 절대 깨지지 않습니다.
+          files: YouPlayer-KR-v6.apk
           prerelease: false
           make_latest: true

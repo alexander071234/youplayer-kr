@@ -106,12 +106,14 @@ class MainActivity : AppCompatActivity() {
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
-    // 플레이어 레이어 상태, 모핑 코너 반경 및 드래그 위치 기억
+    // 플레이어 레이어 상태, 무리사이즈 모핑 진행률(0.0f=전체화면, 1.0f=미니화면) 및 드래그 오프셋 기억
     private var playerLayerState: PlayerLayerState = PlayerLayerState.HIDDEN
+    private var currentMorphProgress: Float = 0f
+    private var currentMorphClipBottomPx: Int = 0
     private var currentMorphCornerRadiusPx: Float = 0f
     private var activeMorphAnimator: ValueAnimator? = null
-    private var savedMiniTranslationX: Float = 0f
-    private var savedMiniTranslationY: Float = 0f
+    private var savedMiniOffsetX: Float = 0f
+    private var savedMiniOffsetY: Float = 0f
 
     // 현재 미디어 메타데이터
     private var currentVideoTitle: String = "YouPlayer 미디어"
@@ -220,14 +222,12 @@ class MainActivity : AppCompatActivity() {
 
         playerCardContainer.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                val radius = if (isInPictureInPictureMode) {
-                    0f
-                } else if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
-                    dpToPx(12).toFloat()
+                if (isInPictureInPictureMode || currentMorphProgress <= 0.001f) {
+                    outline.setRect(0, 0, view.width, view.height)
                 } else {
-                    currentMorphCornerRadiusPx
+                    val clipBottom = currentMorphClipBottomPx.coerceIn(1, view.height.coerceAtLeast(1))
+                    outline.setRoundRect(0, 0, view.width, clipBottom, currentMorphCornerRadiusPx)
                 }
-                outline.setRoundRect(0, 0, view.width, view.height, radius)
             }
         }
         playerCardContainer.clipToOutline = true
@@ -268,7 +268,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val expandClickListener = View.OnClickListener {
-            expandPlayerToFullWatchMode()
+            expandPlayerToFullWatchMode(animate = true)
         }
         findViewById<View>(R.id.miniPlayerInfoArea).setOnClickListener(expandClickListener)
         btnMiniReturnVideo.setOnClickListener(expandClickListener)
@@ -333,6 +333,12 @@ class MainActivity : AppCompatActivity() {
         // (A) 전체 시청 화면에서 상단 영상을 아래로 끌어내리는 실시간 스와이프 모핑 콜백
         playerCardContainer.onSwipeProgressChanged = { progress, _ ->
             activeMorphAnimator?.cancel()
+            if (progress > 0.01f) {
+                playerWebView.evaluateJavascript(
+                    "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(true);",
+                    null
+                )
+            }
             applySwipeMorphTransform(progress)
         }
 
@@ -347,8 +353,8 @@ class MainActivity : AppCompatActivity() {
         // (B) 축소된 미니 영상창을 자유롭게 드래그 이동하거나 탭해서 다시 확대하는 오버레이 터치 핸들러
         var startRawX = 0f
         var startRawY = 0f
-        var initialTransX = 0f
-        var initialTransY = 0f
+        var initialOffsetX = 0f
+        var initialOffsetY = 0f
         var isDragging = false
         val touchSlop = dpToPx(10)
 
@@ -361,8 +367,8 @@ class MainActivity : AppCompatActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     startRawX = event.rawX
                     startRawY = event.rawY
-                    initialTransX = playerCardContainer.translationX
-                    initialTransY = playerCardContainer.translationY
+                    initialOffsetX = savedMiniOffsetX
+                    initialOffsetY = savedMiniOffsetY
                     isDragging = false
                     true
                 }
@@ -373,22 +379,15 @@ class MainActivity : AppCompatActivity() {
                         isDragging = true
                     }
                     if (isDragging) {
-                        val maxLeft = -(stageContainer.width - playerCardContainer.width - dpToPx(24)).toFloat().coerceAtLeast(0f)
-                        val maxUp = -(stageContainer.height - playerCardContainer.height - dpToPx(84)).toFloat().coerceAtLeast(0f)
-
-                        val newX = (initialTransX + dx).coerceIn(maxLeft, dpToPx(4).toFloat())
-                        val newY = (initialTransY + dy).coerceIn(maxUp, dpToPx(4).toFloat())
-
-                        playerCardContainer.translationX = newX
-                        playerCardContainer.translationY = newY
-                        savedMiniTranslationX = newX
-                        savedMiniTranslationY = newY
+                        savedMiniOffsetX = initialOffsetX + dx
+                        savedMiniOffsetY = initialOffsetY + dy
+                        applySwipeMorphTransform(1.0f)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!isDragging) {
-                        expandPlayerToFullWatchMode()
+                        expandPlayerToFullWatchMode(animate = true)
                     }
                     true
                 }
@@ -398,33 +397,54 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 손가락을 아래로 당기는 비율(progress: 0.0f ~ 1.0f)에 맞춰
-     * 2층 플레이어 창이 우측 하단 미니 플레이어 위치로 스르륵 줄어들며 뒤쪽 1층 홈 화면을 드러내는 변환
+     * [핵심 v6 무리사이즈 모핑 엔진]
+     * WebView의 LayoutParams(화면 가로/세로 해상도)를 1픽셀도 변경하지 않고(MATCH_PARENT 고정),
+     * 상단 16:9 비디오 박스(0..videoBoxH)만 Outline 클리핑 + pivot(0,0) 기준 Scale/Translation으로 축소합니다.
+     * -> 미니 화면으로 갔다가 다시 큰 화면으로 돌아와도 WebView 리플로우나 작은 비율 고착 버그가 절대 발생하지 않습니다!
      */
     private fun applySwipeMorphTransform(progress: Float) {
         val p = progress.coerceIn(0f, 1f)
+        currentMorphProgress = p
+
         val stageW = stageContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val stageH = stageContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val videoBoxH = (stageW * 9f / 16f).toInt().coerceAtLeast(1)
 
-        playerCardContainer.pivotX = (stageW - dpToPx(12)).toFloat()
-        playerCardContainer.pivotY = (stageH - dpToPx(70)).toFloat()
+        val miniWidthPx = dpToPx(196).toFloat()
+        val miniScale = (miniWidthPx / stageW.toFloat()).coerceIn(0.32f, 0.75f)
+        val miniHeightPx = videoBoxH * miniScale
 
-        // 1.0배(전체 화면) -> 0.48배(우측 하단 미니창 방향)로 부드럽게 축소
-        val scale = 1.0f - (0.52f * p)
+        val defaultMiniLeft = stageW - miniWidthPx - dpToPx(12)
+        val defaultMiniTop = stageH - miniHeightPx - dpToPx(70)
+
+        val minLeft = dpToPx(8).toFloat()
+        val maxLeft = (stageW - miniWidthPx - dpToPx(8)).coerceAtLeast(minLeft)
+        val minTop = dpToPx(8).toFloat()
+        val maxTop = (stageH - miniHeightPx - dpToPx(64)).coerceAtLeast(minTop)
+
+        val targetMiniLeft = (defaultMiniLeft + savedMiniOffsetX).coerceIn(minLeft, maxLeft)
+        val targetMiniTop = (defaultMiniTop + savedMiniOffsetY).coerceIn(minTop, maxTop)
+
+        // 드래그 오프셋이 화면 밖으로 누적되지 않도록 정규화
+        savedMiniOffsetX = targetMiniLeft - defaultMiniLeft
+        savedMiniOffsetY = targetMiniTop - defaultMiniTop
+
+        playerCardContainer.pivotX = 0f
+        playerCardContainer.pivotY = 0f
+
+        val scale = 1.0f - ((1.0f - miniScale) * p)
         playerCardContainer.scaleX = scale
         playerCardContainer.scaleY = scale
-        playerCardContainer.translationX = savedMiniTranslationX * p
-        playerCardContainer.translationY = savedMiniTranslationY * p
+        playerCardContainer.translationX = targetMiniLeft * p
+        playerCardContainer.translationY = targetMiniTop * p
 
-        currentMorphCornerRadiusPx = dpToPx(16) * p
+        currentMorphClipBottomPx = (stageH - ((stageH - videoBoxH) * p)).toInt()
+        currentMorphCornerRadiusPx = (dpToPx(22) * p)
         playerCardContainer.invalidateOutline()
     }
 
     private fun resetMorphTransform() {
-        playerCardContainer.scaleX = 1.0f
-        playerCardContainer.scaleY = 1.0f
-        currentMorphCornerRadiusPx = 0f
-        playerCardContainer.invalidateOutline()
+        applySwipeMorphTransform(0f)
     }
 
     private fun animateMinimizeToFloatingMiniMode(fromProgress: Float = 0f) {
@@ -434,17 +454,20 @@ class MainActivity : AppCompatActivity() {
         }
         activeMorphAnimator?.cancel()
         playerCardContainer.isSwipeDownEnabled = false
+        playerWebView.evaluateJavascript(
+            "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(true);",
+            null
+        )
 
         val startP = fromProgress.coerceIn(0f, 0.99f)
         activeMorphAnimator = ValueAnimator.ofFloat(startP, 1.0f).apply {
-            duration = ((1.0f - startP) * 210L).toLong().coerceAtLeast(90L)
+            duration = ((1.0f - startP) * 200L).toLong().coerceAtLeast(80L)
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
                 applySwipeMorphTransform(anim.animatedValue as Float)
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    resetMorphTransform()
                     minimizePlayerToFloatingMiniMode()
                 }
             })
@@ -454,19 +477,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun animateRestoreToFullWatchMode(fromProgress: Float) {
         activeMorphAnimator?.cancel()
+        playerCardContainer.isMiniFloatingMode = false
+        miniVideoDragOverlay.visibility = View.GONE
+        miniPlayerBar.visibility = View.GONE
+
         val startP = fromProgress.coerceIn(0.01f, 1.0f)
         activeMorphAnimator = ValueAnimator.ofFloat(startP, 0.0f).apply {
-            duration = (startP * 180L).toLong().coerceAtLeast(80L)
+            duration = (startP * 190L).toLong().coerceAtLeast(80L)
             interpolator = DecelerateInterpolator()
             addUpdateListener { anim ->
                 applySwipeMorphTransform(anim.animatedValue as Float)
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    resetMorphTransform()
-                    playerCardContainer.translationX = 0f
-                    playerCardContainer.translationY = 0f
-                    playerCardContainer.isSwipeDownEnabled = (customFullscreenView == null)
+                    expandPlayerToFullWatchMode(animate = false)
                 }
             })
             start()
@@ -726,25 +750,21 @@ class MainActivity : AppCompatActivity() {
         syncForegroundPlaybackService()
     }
 
-    private fun expandPlayerToFullWatchMode() {
-        activeMorphAnimator?.cancel()
-        resetMorphTransform()
+    private fun expandPlayerToFullWatchMode(animate: Boolean = false) {
+        if (animate && playerLayerState == PlayerLayerState.MINI_FLOATING && currentMorphProgress > 0.05f) {
+            animateRestoreToFullWatchMode(fromProgress = currentMorphProgress)
+            return
+        }
 
+        activeMorphAnimator?.cancel()
         playerLayerState = PlayerLayerState.FULL_WATCH
+        playerCardContainer.isMiniFloatingMode = false
         playerCardContainer.isSwipeDownEnabled = (customFullscreenView == null)
         playerCardContainer.visibility = View.VISIBLE
         miniVideoDragOverlay.visibility = View.GONE
         miniPlayerBar.visibility = View.GONE
 
-        val params = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT
-        )
-        playerCardContainer.layoutParams = params
-        playerCardContainer.translationX = 0f
-        playerCardContainer.translationY = 0f
-        playerCardContainer.setBackgroundColor(Color.BLACK)
-        playerCardContainer.invalidateOutline()
+        applySwipeMorphTransform(0f)
 
         playerWebView.evaluateJavascript(
             "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(false);",
@@ -759,25 +779,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         activeMorphAnimator?.cancel()
-        resetMorphTransform()
-
         playerLayerState = PlayerLayerState.MINI_FLOATING
         playerCardContainer.isSwipeDownEnabled = false
+        playerCardContainer.isMiniFloatingMode = true
         playerCardContainer.visibility = View.VISIBLE
+
+        // 미니 드래그 오버레이는 클리핑된 상단 16:9 영상 박스 영역(0..videoBoxH)에만 정확히 배치
+        val stageW = stageContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val videoBoxH = (stageW * 9f / 16f).toInt().coerceAtLeast(1)
+        miniVideoDragOverlay.layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            videoBoxH
+        )
         miniVideoDragOverlay.visibility = View.VISIBLE
 
-        val widthPx = dpToPx(196)
-        val heightPx = dpToPx(110)
-        val params = FrameLayout.LayoutParams(widthPx, heightPx).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            marginEnd = dpToPx(12)
-            bottomMargin = dpToPx(70)
-        }
-        playerCardContainer.layoutParams = params
-        playerCardContainer.translationX = savedMiniTranslationX
-        playerCardContainer.translationY = savedMiniTranslationY
-        playerCardContainer.setBackgroundResource(R.drawable.bg_mini_player)
-        playerCardContainer.invalidateOutline()
+        // 주의: playerCardContainer.layoutParams는 절대 변경하지 않고 MATCH_PARENT를 유지한 채
+        //       applySwipeMorphTransform(1.0f)로 클리핑 및 스케일만 적용하여 WebView 비율 깨짐을 원천 차단!
+        applySwipeMorphTransform(1.0f)
 
         playerWebView.evaluateJavascript(
             "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(true);",
@@ -791,12 +809,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun closePlayerLayerCompletely() {
         activeMorphAnimator?.cancel()
-        resetMorphTransform()
         playerLayerState = PlayerLayerState.HIDDEN
         playerCardContainer.isSwipeDownEnabled = false
+        playerCardContainer.isMiniFloatingMode = false
         miniPlayerBar.visibility = View.GONE
         miniVideoDragOverlay.visibility = View.GONE
         playerCardContainer.visibility = View.GONE
+        resetMorphTransform()
         playerWebView.evaluateJavascript(
             "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
             null
@@ -1042,6 +1061,7 @@ class MainActivity : AppCompatActivity() {
             activeMorphAnimator?.cancel()
             resetMorphTransform()
             playerCardContainer.isSwipeDownEnabled = false
+            playerCardContainer.isMiniFloatingMode = false
 
             topControlBar.visibility = View.GONE
             topDivider.visibility = View.GONE
@@ -1052,13 +1072,6 @@ class MainActivity : AppCompatActivity() {
             settingsDialog?.dismiss()
 
             playerCardContainer.visibility = View.VISIBLE
-            playerCardContainer.layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            playerCardContainer.translationX = 0f
-            playerCardContainer.translationY = 0f
-            playerCardContainer.setBackgroundColor(Color.BLACK)
             playerCardContainer.invalidateOutline()
 
             playerWebView.evaluateJavascript(

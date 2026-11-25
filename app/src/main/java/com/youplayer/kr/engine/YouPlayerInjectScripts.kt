@@ -517,25 +517,24 @@ object YouPlayerInjectScripts {
             }
 
             // =========================================================================
-            // 4. CSS 엔진 (미니 카드 & 시스템 PiP 100% 비디오 고정 + 광고/쇼츠/후반 추천카드/음소거 배지 숨김)
+            // 4. CSS 엔진:
+            //    - yp-mini-card-pin (앱 내 스와이프 다운 미니모드): WebView 해상도와 16:9 비율(100vw x 56.25vw)을
+            //      1픽셀도 바꾸지 않고 상단 헤더만 숨겨 top:0에 정렬 -> 다시 큰 화면으로 켜도 비율 깨짐 0%!
+            //    - yp-system-pip-only (홈 버튼 시스템 PiP): 16:9 시스템 팝업창 전체에 비디오 고정
             // =========================================================================
             function updatePlayerLayoutClasses() {
                 var body = document.body;
                 if (!body || window.__ypConfig.isBrowseLayer) return;
 
-                if (window.__ypInPipMode || window.__ypInMiniCardMode) {
-                    body.classList.add('yp-compact-video-only');
-                    var selectors = ['#player-container-id', '.player-container', '#player', '#movie_player', 'video.html5-main-video'];
-                    for (var i = 0; i < selectors.length; i++) {
-                        var el = document.querySelector(selectors[i]);
-                        if (el) {
-                            el.removeAttribute('hidden');
-                            if (el.style.display === 'none') el.style.removeProperty('display');
-                            if (el.style.visibility === 'hidden') el.style.removeProperty('visibility');
-                        }
-                    }
+                if (window.__ypInPipMode) {
+                    body.classList.add('yp-system-pip-only');
+                    body.classList.remove('yp-mini-card-pin');
+                } else if (window.__ypInMiniCardMode) {
+                    body.classList.add('yp-mini-card-pin');
+                    body.classList.remove('yp-system-pip-only');
                 } else {
-                    body.classList.remove('yp-compact-video-only');
+                    body.classList.remove('yp-mini-card-pin');
+                    body.classList.remove('yp-system-pip-only');
                 }
             }
 
@@ -554,50 +553,58 @@ object YouPlayerInjectScripts {
                         ytm-sound-off-overlay {
                             display: none !important;
                         }
-                        body.yp-compact-video-only ytm-mobile-topbar-renderer,
-                        body.yp-compact-video-only #header-bar,
-                        body.yp-compact-video-only ytm-pivot-bar-renderer,
-                        body.yp-compact-video-only .player-controls-content,
-                        body.yp-compact-video-only .ytp-chrome-top,
-                        body.yp-compact-video-only .ytp-chrome-bottom,
-                        body.yp-compact-video-only ytm-single-column-watch-next-results-renderer,
-                        body.yp-compact-video-only .watch-below-the-player {
+
+                        /* [A] 앱 내 스와이프 다운 미니 카드 모드:
+                           비디오의 원본 16:9 크기(100vw x 56.25vw)를 절대 변형하지 않고 상단(top: 0)에만 고정 */
+                        body.yp-mini-card-pin ytm-mobile-topbar-renderer,
+                        body.yp-mini-card-pin #header-bar,
+                        body.yp-mini-card-pin .player-controls-content,
+                        body.yp-mini-card-pin .ytp-chrome-top,
+                        body.yp-mini-card-pin .ytp-chrome-bottom {
                             display: none !important;
                         }
-                        body.yp-compact-video-only,
-                        body.yp-compact-video-only #player-container-id,
-                        body.yp-compact-video-only .player-container,
-                        body.yp-compact-video-only #player,
-                        body.yp-compact-video-only #movie_player,
-                        body.yp-compact-video-only .html5-video-container {
-                            display: block !important;
-                            visibility: visible !important;
-                            opacity: 1 !important;
+                        body.yp-mini-card-pin #player-container-id,
+                        body.yp-mini-card-pin .player-container {
                             position: fixed !important;
                             top: 0 !important;
                             left: 0 !important;
                             right: 0 !important;
-                            bottom: 0 !important;
+                            width: 100vw !important;
+                            height: 56.25vw !important;
+                            z-index: 2147483640 !important;
+                            background: #000000 !important;
+                        }
+
+                        /* [B] 안드로이드 홈 화면 시스템 PiP 팝업 모드 */
+                        body.yp-system-pip-only ytm-mobile-topbar-renderer,
+                        body.yp-system-pip-only #header-bar,
+                        body.yp-system-pip-only ytm-pivot-bar-renderer,
+                        body.yp-system-pip-only .player-controls-content,
+                        body.yp-system-pip-only .ytp-chrome-top,
+                        body.yp-system-pip-only .ytp-chrome-bottom,
+                        body.yp-system-pip-only ytm-single-column-watch-next-results-renderer,
+                        body.yp-system-pip-only .watch-below-the-player {
+                            display: none !important;
+                        }
+                        body.yp-system-pip-only #player-container-id,
+                        body.yp-system-pip-only .player-container,
+                        body.yp-system-pip-only #player,
+                        body.yp-system-pip-only #movie_player {
+                            position: fixed !important;
+                            top: 0 !important;
+                            left: 0 !important;
                             width: 100vw !important;
                             height: 100vh !important;
-                            max-width: 100vw !important;
-                            max-height: 100vh !important;
                             z-index: 2147483645 !important;
                             background: #000000 !important;
-                            margin: 0 !important;
-                            padding: 0 !important;
-                            overflow: hidden !important;
-                            transform: none !important;
                         }
-                        body.yp-compact-video-only video.html5-main-video,
-                        body.yp-compact-video-only video {
-                            display: block !important;
-                            visibility: visible !important;
+                        body.yp-system-pip-only video.html5-main-video,
+                        body.yp-system-pip-only video {
                             width: 100vw !important;
                             height: 100vh !important;
                             left: 0 !important;
                             top: 0 !important;
-                            object-fit: cover !important;
+                            object-fit: contain !important;
                         }
                     `;
                 }
@@ -826,7 +833,8 @@ object YouPlayerInjectScripts {
                 window.__ypTransitioningModeUntil = Date.now() + 2000;
             };
 
-            // 미니 카드 모드로 축소/확대 시: 이미 멈춰 있던 영상이면 멈춘 상태 유지, 재생 중이었으면 무중단 재생 유지!
+            // 미니 카드 모드로 축소/확대 시:
+            // WebView 크기를 바꾸지 않고 상단 16:9 영역만 클리핑하므로 원본 비디오 비율이 100% 그대로 보존됨!
             window.__youPlayerSetMiniCardMode = function(mini) {
                 var v = document.querySelector('video');
                 if (v && v.paused) {
@@ -834,8 +842,14 @@ object YouPlayerInjectScripts {
                 }
                 window.__ypInMiniCardMode = !!mini;
                 window.__ypTransitioningModeUntil = Date.now() + 1200;
+                if (mini) {
+                    try { window.scrollTo(0, 0); } catch (e) {}
+                }
                 updatePlayerLayoutClasses();
-                if (mini && v && !window.__ypExplicitUserPause) {
+                if (!mini) {
+                    // 큰 화면 복귀 시 유튜브 레이아웃 강제 동기화
+                    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+                } else if (v && !window.__ypExplicitUserPause) {
                     v.muted = false;
                     if (v.paused) {
                         try { v.play(); } catch (e) {}
@@ -844,7 +858,6 @@ object YouPlayerInjectScripts {
             };
 
             // 시스템 PiP 모드로 진입/해제 시:
-            // 영상을 멈춘 상태에서 PiP로 전환되면 window.__ypExplicitUserPause = true를 그대로 유지해 자동 재생 방지!
             window.__youPlayerSetPipMode = function(enabled) {
                 var v = document.querySelector('video');
                 if (enabled && v && v.paused) {
@@ -853,7 +866,14 @@ object YouPlayerInjectScripts {
                 window.__ypInPipMode = !!enabled;
                 window.__ypTransitioningModeUntil = Date.now() + 1500;
                 updatePlayerLayoutClasses();
-                if (enabled && v && !window.__ypExplicitUserPause && v.paused) {
+                if (!enabled) {
+                    setTimeout(function() {
+                        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+                    }, 80);
+                    setTimeout(function() {
+                        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+                    }, 260);
+                } else if (v && !window.__ypExplicitUserPause && v.paused) {
                     try { v.play(); } catch (e) {}
                 }
             };
