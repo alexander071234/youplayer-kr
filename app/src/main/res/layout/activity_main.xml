@@ -145,10 +145,8 @@
                 android:layout_height="match_parent"
                 android:background="#000000" />
 
-            <!-- [2계층] 영상 재생(/watch) 전용 독립 컨테이너
-                 - 전체 시청 시: match_parent x match_parent
-                 - 뒤로가기 시: 페이지 이동 없이 196dp x 110dp 우측 하단 드래그형 16:9 미니 팝업창으로 0초 축소! -->
-            <FrameLayout
+            <!-- [2계층] 영상 재생(/watch) 전용 독립 컨테이너 (상단 영상 아래로 스와이프 시 손가락을 따라 미니창으로 실시간 축소) -->
+            <com.youplayer.kr.ui.SwipeDownPlayerContainer
                 android:id="@+id/playerCardContainer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -197,7 +195,7 @@
                         android:padding="4dp"
                         android:src="@drawable/ic_close" />
                 </FrameLayout>
-            </FrameLayout>
+            </com.youplayer.kr.ui.SwipeDownPlayerContainer>
 
             <!-- 하단 플로팅 미니 컨트롤 바 (미니 영상 재생 중 제목 표시 및 빠른 재생/일시정지 제어) -->
             <LinearLayout

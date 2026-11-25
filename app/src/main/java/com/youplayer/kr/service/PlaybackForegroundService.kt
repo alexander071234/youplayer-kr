@@ -8,9 +8,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.support.v4.media.MediaMetadataCompat
 import android.support.v4.media.session.MediaSessionCompat
@@ -19,10 +23,16 @@ import androidx.core.app.NotificationCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import com.youplayer.kr.MainActivity
 import com.youplayer.kr.R
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 /**
- * 화면을 끄거나 다른 앱을 사용할 때도 오디오/미디어 스트림이 끊기지 않도록 유지하는
- * Android ForegroundService (미디어 재생 알림바 컨트롤러 & WakeLock 연동).
+ * YouPlayer KR v5 포그라운드 미디어 서비스:
+ * 1) 영상을 일시정지하고 홈/다른 앱으로 나가도 상단 '미디어 출력' 패널에 흔적(세션)이 계속 유지됩니다.
+ * 2) 현재 재생 중인 유튜브 영상의 고화질 썸네일(hqdefault.jpg)을 자동으로 받아와 미디어 출력 배경/아이콘에 표시합니다.
+ * 3) 미디어 출력 창 및 블루투스 기기에서 [이전 영상(⏮)] · [재생/멈춤(⏯)] · [다음 영상(⏭)]을 완벽 지원합니다.
+ * 4) 초저지연(WIFI_MODE_FULL_LOW_LATENCY) 와이파이 락으로 버퍼링 속도를 극대화합니다.
  */
 class PlaybackForegroundService : Service() {
 
@@ -30,34 +40,53 @@ class PlaybackForegroundService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var mediaSession: MediaSessionCompat? = null
 
-    private var currentTitle: String = "YouPlayer 백그라운드 재생"
-    private var currentChannel: String = "화면 꺼짐 재생 활성화됨"
+    private var currentTitle: String = "YouPlayer 미디어"
+    private var currentChannel: String = "YouPlayer KR"
+    private var currentVideoUrl: String = ""
+    private var currentVideoId: String = ""
+    private var currentThumbnailBitmap: Bitmap? = null
     private var isPlaying: Boolean = true
+
+    private val bgExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
         initMediaSession()
-        acquireWakeLock()
+        acquireLocksForFastBuffering()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_START_OR_UPDATE -> {
-                currentTitle = intent.getStringExtra(EXTRA_TITLE) ?: currentTitle
-                currentChannel = intent.getStringExtra(EXTRA_CHANNEL) ?: currentChannel
+                currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: currentTitle
+                currentChannel = intent.getStringExtra(EXTRA_CHANNEL)?.takeIf { it.isNotBlank() } ?: currentChannel
+                val newUrl = intent.getStringExtra(EXTRA_VIDEO_URL) ?: currentVideoUrl
                 isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
+
+                val newVideoId = extractYoutubeVideoId(newUrl)
+                val videoIdChanged = newVideoId.isNotBlank() && newVideoId != currentVideoId
+                currentVideoUrl = newUrl
+                if (newVideoId.isNotBlank()) {
+                    currentVideoId = newVideoId
+                }
+
                 updateMediaSessionState()
                 startForegroundCompat(buildNotification())
+
+                if (videoIdChanged || (currentThumbnailBitmap == null && currentVideoId.isNotBlank())) {
+                    fetchVideoThumbnailAsync(currentVideoId)
+                }
             }
             ACTION_TOGGLE_PLAY -> {
                 sendCommandToActivity(CMD_TOGGLE_PLAY)
             }
-            ACTION_REWIND -> {
-                sendCommandToActivity(CMD_REWIND_10)
+            ACTION_PREV_VIDEO -> {
+                sendCommandToActivity(CMD_PREV_VIDEO)
             }
-            ACTION_FAST_FORWARD -> {
-                sendCommandToActivity(CMD_FORWARD_10)
+            ACTION_NEXT_VIDEO -> {
+                sendCommandToActivity(CMD_NEXT_VIDEO)
             }
             ACTION_STOP -> {
                 sendCommandToActivity(CMD_PAUSE_ONLY)
@@ -69,7 +98,7 @@ class PlaybackForegroundService : Service() {
     }
 
     private fun initMediaSession() {
-        mediaSession = MediaSessionCompat(this, "YouPlayerKRMediaSession").apply {
+        mediaSession = MediaSessionCompat(this, "YouPlayerKRMediaSessionV5").apply {
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
                     sendCommandToActivity(CMD_TOGGLE_PLAY)
@@ -80,11 +109,15 @@ class PlaybackForegroundService : Service() {
                 }
 
                 override fun onSkipToPrevious() {
-                    sendCommandToActivity(CMD_REWIND_10)
+                    sendCommandToActivity(CMD_PREV_VIDEO)
                 }
 
                 override fun onSkipToNext() {
-                    sendCommandToActivity(CMD_FORWARD_10)
+                    sendCommandToActivity(CMD_NEXT_VIDEO)
+                }
+
+                override fun onStop() {
+                    sendCommandToActivity(CMD_PAUSE_ONLY)
                 }
             })
             isActive = true
@@ -95,6 +128,7 @@ class PlaybackForegroundService : Service() {
         val state = if (isPlaying) {
             PlaybackStateCompat.STATE_PLAYING
         } else {
+            // 일시정지 상태에서도 미디어 출력 패널에 계속 남아 있도록 STATE_PAUSED 유지 & isActive = true 유지
             PlaybackStateCompat.STATE_PAUSED
         }
 
@@ -104,18 +138,26 @@ class PlaybackForegroundService : Service() {
                         PlaybackStateCompat.ACTION_PAUSE or
                         PlaybackStateCompat.ACTION_PLAY_PAUSE or
                         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
-                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT
+                        PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_STOP
             )
             .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
             .build()
 
-        val metadata = MediaMetadataCompat.Builder()
+        val metadataBuilder = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentChannel)
-            .build()
+            .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "YouPlayer KR")
 
+        currentThumbnailBitmap?.let { bmp ->
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ART, bmp)
+            metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, bmp)
+        }
+
+        mediaSession?.isActive = true
         mediaSession?.setPlaybackState(playbackState)
-        mediaSession?.setMetadata(metadata)
+        mediaSession?.setMetadata(metadataBuilder.build())
     }
 
     private fun buildNotification(): Notification {
@@ -129,34 +171,85 @@ class PlaybackForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val rewindPending = buildServiceActionPendingIntent(ACTION_REWIND, 101)
+        val prevPending = buildServiceActionPendingIntent(ACTION_PREV_VIDEO, 101)
         val playPausePending = buildServiceActionPendingIntent(ACTION_TOGGLE_PLAY, 102)
-        val forwardPending = buildServiceActionPendingIntent(ACTION_FAST_FORWARD, 103)
+        val nextPending = buildServiceActionPendingIntent(ACTION_NEXT_VIDEO, 103)
         val stopPending = buildServiceActionPendingIntent(ACTION_STOP, 104)
 
         val playPauseIcon = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play
         val playPauseLabel = if (isPlaying) "일시정지" else "재생"
+        val statusSuffix = if (isPlaying) "재생 중" else "일시정지됨"
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_headphones)
             .setContentTitle(currentTitle)
-            .setContentText("$currentChannel · 백그라운드 재생 중")
+            .setContentText("$currentChannel · $statusSuffix")
             .setSubText("YouPlayer KR")
             .setContentIntent(contentPendingIntent)
             .setDeleteIntent(stopPending)
-            .setOngoing(isPlaying)
+            // 영상을 멈추고 나와도 미디어 출력에 계속 남아 있도록 ongoing 유지
+            .setOngoing(true)
+            .setSilent(true)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(R.drawable.ic_back, "-10초", rewindPending)
+            .addAction(R.drawable.ic_skip_previous, "이전 영상", prevPending)
             .addAction(playPauseIcon, playPauseLabel, playPausePending)
-            .addAction(R.drawable.ic_play, "+10초", forwardPending)
-            .addAction(R.drawable.ic_close, "종료", stopPending)
+            .addAction(R.drawable.ic_skip_next, "다음 영상", nextPending)
+            .addAction(R.drawable.ic_close, "닫기", stopPending)
             .setStyle(
                 MediaStyle()
                     .setMediaSession(mediaSession?.sessionToken)
                     .setShowActionsInCompactView(0, 1, 2)
             )
-            .build()
+
+        currentThumbnailBitmap?.let { bmp ->
+            builder.setLargeIcon(bmp)
+        }
+
+        return builder.build()
+    }
+
+    /**
+     * 유튜브 영상 ID로부터 고화질 썸네일(hqdefault.jpg)을 비동기로 다운로드하여
+     * 안드로이드 미디어 출력(Media Output) 카드에 앨범 아트로 즉시 반영합니다.
+     */
+    private fun fetchVideoThumbnailAsync(videoId: String) {
+        if (videoId.isBlank()) return
+        bgExecutor.execute {
+            try {
+                val thumbUrl = URL("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
+                val conn = (thumbUrl.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doInput = true
+                    connect()
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    if (bmp != null && videoId == currentVideoId) {
+                        currentThumbnailBitmap = bmp
+                        mainHandler.post {
+                            updateMediaSessionState()
+                            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                            nm.notify(NOTIFICATION_ID, buildNotification())
+                        }
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun extractYoutubeVideoId(url: String): String {
+        if (url.isBlank()) return ""
+        val vMatch = Regex("""[?&]v=([a-zA-Z0-9_-]{11})""").find(url)
+        if (vMatch != null) return vMatch.groupValues[1]
+
+        val shortMatch = Regex("""(?:youtu\.be/|/shorts/|/embed/)([a-zA-Z0-9_-]{11})""").find(url)
+        if (shortMatch != null) return shortMatch.groupValues[1]
+
+        return ""
     }
 
     private fun buildServiceActionPendingIntent(action: String, requestCode: Int): PendingIntent {
@@ -180,14 +273,17 @@ class PlaybackForegroundService : Service() {
     }
 
     private fun startForegroundCompat(notification: Notification) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -206,7 +302,7 @@ class PlaybackForegroundService : Service() {
         }
     }
 
-    private fun acquireWakeLock() {
+    private fun acquireLocksForFastBuffering() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             wakeLock = pm.newWakeLock(
@@ -214,16 +310,21 @@ class PlaybackForegroundService : Service() {
                 "YouPlayerKR::BackgroundPlaybackWakeLock"
             ).apply {
                 setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L) // 최대 6시간 연속 백그라운드 스트리밍 보호
+                acquire(6 * 60 * 60 * 1000L)
             }
         } catch (_: Exception) {
         }
         try {
             val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            @Suppress("DEPRECATION")
+            val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+            } else {
+                @Suppress("DEPRECATION")
+                WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            }
             wifiLock = wm.createWifiLock(
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF,
-                "YouPlayerKR::BackgroundWifiLock"
+                lockMode,
+                "YouPlayerKR::LowLatencyBufferingWifiLock"
             ).apply {
                 setReferenceCounted(false)
                 acquire()
@@ -234,14 +335,11 @@ class PlaybackForegroundService : Service() {
 
     override fun onDestroy() {
         try {
-            if (wakeLock?.isHeld == true) {
-                wakeLock?.release()
-            }
-            if (wifiLock?.isHeld == true) {
-                wifiLock?.release()
-            }
+            if (wakeLock?.isHeld == true) wakeLock?.release()
+            if (wifiLock?.isHeld == true) wifiLock?.release()
         } catch (_: Exception) {
         }
+        bgExecutor.shutdownNow()
         mediaSession?.release()
         super.onDestroy()
     }
@@ -254,18 +352,21 @@ class PlaybackForegroundService : Service() {
 
         const val ACTION_START_OR_UPDATE = "com.youplayer.kr.action.START_OR_UPDATE"
         const val ACTION_TOGGLE_PLAY = "com.youplayer.kr.action.TOGGLE_PLAY"
-        const val ACTION_REWIND = "com.youplayer.kr.action.REWIND"
-        const val ACTION_FAST_FORWARD = "com.youplayer.kr.action.FAST_FORWARD"
+        const val ACTION_PREV_VIDEO = "com.youplayer.kr.action.PREV_VIDEO"
+        const val ACTION_NEXT_VIDEO = "com.youplayer.kr.action.NEXT_VIDEO"
         const val ACTION_STOP = "com.youplayer.kr.action.STOP"
 
         const val EXTRA_TITLE = "extra_title"
         const val EXTRA_CHANNEL = "extra_channel"
+        const val EXTRA_VIDEO_URL = "extra_video_url"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
 
         const val BROADCAST_MEDIA_CONTROL = "com.youplayer.kr.broadcast.MEDIA_CONTROL"
         const val EXTRA_COMMAND = "extra_command"
         const val CMD_TOGGLE_PLAY = "cmd_toggle_play"
         const val CMD_PAUSE_ONLY = "cmd_pause_only"
+        const val CMD_PREV_VIDEO = "cmd_prev_video"
+        const val CMD_NEXT_VIDEO = "cmd_next_video"
         const val CMD_REWIND_10 = "cmd_rewind_10"
         const val CMD_FORWARD_10 = "cmd_forward_10"
     }

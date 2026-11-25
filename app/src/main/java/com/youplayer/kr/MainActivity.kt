@@ -1,6 +1,9 @@
 package com.youplayer.kr
 
 import android.Manifest
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -30,6 +33,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -55,6 +59,7 @@ import com.youplayer.kr.data.PreferenceManager
 import com.youplayer.kr.engine.AdBlockEngine
 import com.youplayer.kr.engine.YouPlayerInjectScripts
 import com.youplayer.kr.service.PlaybackForegroundService
+import com.youplayer.kr.ui.SwipeDownPlayerContainer
 import com.youplayer.kr.ui.YouPlayerWebView
 import kotlin.math.abs
 
@@ -71,9 +76,9 @@ class MainActivity : AppCompatActivity() {
     // 1계층: 홈 피드('/') · 검색('/results') · 채널 탐색 전용 WebView
     private lateinit var browseWebView: YouPlayerWebView
 
-    // 2계층: 영상 재생('/watch') 전용 독립 컨테이너 & WebView
+    // 2계층: 영상 재생('/watch') 전용 스와이프 다운 모핑 컨테이너 & WebView
     private lateinit var stageContainer: FrameLayout
-    private lateinit var playerCardContainer: FrameLayout
+    private lateinit var playerCardContainer: SwipeDownPlayerContainer
     private lateinit var playerWebView: YouPlayerWebView
     private lateinit var miniVideoDragOverlay: FrameLayout
     private lateinit var btnMiniCardClose: ImageButton
@@ -101,8 +106,10 @@ class MainActivity : AppCompatActivity() {
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
-    // 플레이어 레이어 상태 및 드래그 위치 기억
+    // 플레이어 레이어 상태, 모핑 코너 반경 및 드래그 위치 기억
     private var playerLayerState: PlayerLayerState = PlayerLayerState.HIDDEN
+    private var currentMorphCornerRadiusPx: Float = 0f
+    private var activeMorphAnimator: ValueAnimator? = null
     private var savedMiniTranslationX: Float = 0f
     private var savedMiniTranslationY: Float = 0f
 
@@ -135,11 +142,13 @@ class MainActivity : AppCompatActivity() {
                             "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
                             null
                         )
-                        scheduleBackgroundKeepAliveResumes()
+                        if (isVideoPlaying) {
+                            scheduleBackgroundKeepAliveResumes()
+                        }
                     }
                 }
                 Intent.ACTION_SCREEN_ON -> {
-                    if (prefs.isBackgroundPlayEnabled && !isInPictureInPictureMode && playerLayerState != PlayerLayerState.HIDDEN) {
+                    if (prefs.isBackgroundPlayEnabled && !isInPictureInPictureMode && playerLayerState != PlayerLayerState.HIDDEN && isVideoPlaying) {
                         scheduleBackgroundKeepAliveResumes()
                     }
                 }
@@ -154,16 +163,14 @@ class MainActivity : AppCompatActivity() {
         prefs = PreferenceManager(this)
         bindViews()
         setupTopAndBottomControls()
-        setupDraggableMiniVideoOverlay()
+        setupSwipeDownToMinimizeAndDraggableMiniOverlay()
         setupDualLayerWebViews()
         setupSmartBackButtonHandler()
         registerMediaControlReceivers()
         requestNotificationPermissionIfNeeded()
 
-        // 1계층 탐색 뷰는 항상 유튜브 홈 피드를 유지
         browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
 
-        // 외부 공유로 유튜브 영상 링크가 들어온 경우 2계층 플레이어 뷰에서 즉시 재생
         extractSharedYoutubeUrl(intent)?.let { sharedUrl ->
             if (sharedUrl.contains("/watch") || sharedUrl.contains("youtu.be")) {
                 openVideoInPlayerLayer(sharedUrl)
@@ -211,13 +218,14 @@ class MainActivity : AppCompatActivity() {
         btnMiniReturnVideo = findViewById(R.id.btnMiniReturnVideo)
         btnMiniClose = findViewById(R.id.btnMiniClose)
 
-        // 미니 영상 카드의 라운드 코너 클리핑 설정
         playerCardContainer.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                val radius = if (playerLayerState == PlayerLayerState.MINI_FLOATING && !isInPictureInPictureMode) {
+                val radius = if (isInPictureInPictureMode) {
+                    0f
+                } else if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
                     dpToPx(12).toFloat()
                 } else {
-                    0f
+                    currentMorphCornerRadiusPx
                 }
                 outline.setRoundRect(0, 0, view.width, view.height, radius)
             }
@@ -228,10 +236,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupTopAndBottomControls() {
-        // 상단 로고 클릭: 전체 영상 시청 중이면 미니 영상으로 축소하고 홈 피드 표시
         findViewById<View>(R.id.brandHeader).setOnClickListener {
             if (playerLayerState == PlayerLayerState.FULL_WATCH) {
-                minimizePlayerToFloatingMiniMode()
+                animateMinimizeToFloatingMiniMode(fromProgress = 0f)
             }
             browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
         }
@@ -260,7 +267,6 @@ class MainActivity : AppCompatActivity() {
             showSettingsBottomSheet()
         }
 
-        // 미니바 및 미니카드 컨트롤러
         val expandClickListener = View.OnClickListener {
             expandPlayerToFullWatchMode()
         }
@@ -282,13 +288,12 @@ class MainActivity : AppCompatActivity() {
         btnMiniClose.setOnClickListener(closeMiniListener)
         btnMiniCardClose.setOnClickListener(closeMiniListener)
 
-        // 하단 바 컨트롤러
         findViewById<View>(R.id.navBtnBack).setOnClickListener {
             onBackPressedDispatcher.onBackPressed()
         }
         findViewById<View>(R.id.navBtnHome).setOnClickListener {
             if (playerLayerState == PlayerLayerState.FULL_WATCH) {
-                minimizePlayerToFloatingMiniMode()
+                animateMinimizeToFloatingMiniMode(fromProgress = 0f)
             }
             browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
         }
@@ -319,11 +324,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 미니 영상 팝업창을 손가락으로 자유롭게 드래그해서 위치를 옮기거나,
-     * 한 번 탭하여 전체 영상 화면으로 즉시 확대하는 터치 핸들러
+     * 1) 세로 전체 시청 모드(FULL_WATCH): 상단 영상 영역을 잡고 아래로 끌어내리면 손가락을 따라
+     *    실시간으로 창이 줄어들며 뒤쪽 홈 화면(browseWebView)이 드러나는 60~120fps 모핑 애니메이션
+     * 2) 미니 영상 모드(MINI_FLOATING): 미니창을 화면 어디로든 드래그해 이동하거나 한 번 탭해 즉시 확대
      */
     @SuppressLint("ClickableViewAccessibility")
-    private fun setupDraggableMiniVideoOverlay() {
+    private fun setupSwipeDownToMinimizeAndDraggableMiniOverlay() {
+        // (A) 전체 시청 화면에서 상단 영상을 아래로 끌어내리는 실시간 스와이프 모핑 콜백
+        playerCardContainer.onSwipeProgressChanged = { progress, _ ->
+            activeMorphAnimator?.cancel()
+            applySwipeMorphTransform(progress)
+        }
+
+        playerCardContainer.onSwipeReleased = { shouldMinimize, currentProgress ->
+            if (shouldMinimize) {
+                animateMinimizeToFloatingMiniMode(fromProgress = currentProgress)
+            } else {
+                animateRestoreToFullWatchMode(fromProgress = currentProgress)
+            }
+        }
+
+        // (B) 축소된 미니 영상창을 자유롭게 드래그 이동하거나 탭해서 다시 확대하는 오버레이 터치 핸들러
         var startRawX = 0f
         var startRawY = 0f
         var initialTransX = 0f
@@ -367,7 +388,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!isDragging) {
-                        // 드래그가 아닌 단일 탭이면 즉시 큰 화면(/watch)으로 0초 확대!
                         expandPlayerToFullWatchMode()
                     }
                     true
@@ -378,10 +398,81 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 핵심 아키텍처:
-     * - 1계층(browseWebView): 홈/검색/구독 탐색 전담 (미리보기 소리 차단 & 영상 클릭 시 2계층으로 즉시 전달)
-     * - 2계층(playerWebView): 영상(/watch) 재생 전담 (뒤로가기 시 페이지 이동 없이 뷰 크기만 16:9 미니창으로 0초 축소)
+     * 손가락을 아래로 당기는 비율(progress: 0.0f ~ 1.0f)에 맞춰
+     * 2층 플레이어 창이 우측 하단 미니 플레이어 위치로 스르륵 줄어들며 뒤쪽 1층 홈 화면을 드러내는 변환
      */
+    private fun applySwipeMorphTransform(progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        val stageW = stageContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val stageH = stageContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+
+        playerCardContainer.pivotX = (stageW - dpToPx(12)).toFloat()
+        playerCardContainer.pivotY = (stageH - dpToPx(70)).toFloat()
+
+        // 1.0배(전체 화면) -> 0.48배(우측 하단 미니창 방향)로 부드럽게 축소
+        val scale = 1.0f - (0.52f * p)
+        playerCardContainer.scaleX = scale
+        playerCardContainer.scaleY = scale
+        playerCardContainer.translationX = savedMiniTranslationX * p
+        playerCardContainer.translationY = savedMiniTranslationY * p
+
+        currentMorphCornerRadiusPx = dpToPx(16) * p
+        playerCardContainer.invalidateOutline()
+    }
+
+    private fun resetMorphTransform() {
+        playerCardContainer.scaleX = 1.0f
+        playerCardContainer.scaleY = 1.0f
+        currentMorphCornerRadiusPx = 0f
+        playerCardContainer.invalidateOutline()
+    }
+
+    private fun animateMinimizeToFloatingMiniMode(fromProgress: Float = 0f) {
+        if (!prefs.isKeepMiniBarOnBackEnabled) {
+            closePlayerLayerCompletely()
+            return
+        }
+        activeMorphAnimator?.cancel()
+        playerCardContainer.isSwipeDownEnabled = false
+
+        val startP = fromProgress.coerceIn(0f, 0.99f)
+        activeMorphAnimator = ValueAnimator.ofFloat(startP, 1.0f).apply {
+            duration = ((1.0f - startP) * 210L).toLong().coerceAtLeast(90L)
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                applySwipeMorphTransform(anim.animatedValue as Float)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    resetMorphTransform()
+                    minimizePlayerToFloatingMiniMode()
+                }
+            })
+            start()
+        }
+    }
+
+    private fun animateRestoreToFullWatchMode(fromProgress: Float) {
+        activeMorphAnimator?.cancel()
+        val startP = fromProgress.coerceIn(0.01f, 1.0f)
+        activeMorphAnimator = ValueAnimator.ofFloat(startP, 0.0f).apply {
+            duration = (startP * 180L).toLong().coerceAtLeast(80L)
+            interpolator = DecelerateInterpolator()
+            addUpdateListener { anim ->
+                applySwipeMorphTransform(anim.animatedValue as Float)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    resetMorphTransform()
+                    playerCardContainer.translationX = 0f
+                    playerCardContainer.translationY = 0f
+                    playerCardContainer.isSwipeDownEnabled = (customFullscreenView == null)
+                }
+            })
+            start()
+        }
+    }
+
     private fun setupDualLayerWebViews() {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
@@ -391,6 +482,14 @@ class MainActivity : AppCompatActivity() {
 
         configureCommonWebSettings(browseWebView, allowBg = false)
         configureCommonWebSettings(playerWebView, allowBg = prefs.isBackgroundPlayEnabled)
+
+        // [하얀색 버퍼 가속 4단계] 2계층 영상 플레이어 렌더러 프로세스에 최우선 CPU/네트워크 우선순위 부여
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                playerWebView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            } catch (_: Exception) {
+            }
+        }
 
         // 1계층 탐색 뷰 브릿지 & 클라이언트
         browseWebView.addJavascriptInterface(YouPlayerBrowseJsBridge(), "YouPlayerBrowseBridge")
@@ -426,7 +525,6 @@ class MainActivity : AppCompatActivity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                // 만약 SPA pushState로 탐색 뷰가 /watch로 진입하려 하면 즉시 가로채서 2계층 플레이어 뷰에서 열고 탐색 뷰는 복귀!
                 if (!url.isNullOrBlank() && url.contains("/watch")) {
                     openVideoInPlayerLayer(url)
                     if (browseWebView.canGoBack()) {
@@ -486,14 +584,13 @@ class MainActivity : AppCompatActivity() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (!url.isNullOrBlank()) {
-                    // 만약 플레이어 뷰 안에서 사용자가 홈 아이콘이나 검색 결과로 이동한 경우, 미니 모드로 축소하고 탐색 뷰에 반영
                     if (!url.contains("/watch") && (url.contains("/results") || isCurrentlyOnHomeFeed(url))) {
                         if (url.contains("/results")) {
                             browseWebView.loadUrl(url)
                         }
                         if (playerLayerState == PlayerLayerState.FULL_WATCH && currentWatchUrl.isNotBlank()) {
                             playerWebView.goBack()
-                            minimizePlayerToFloatingMiniMode()
+                            animateMinimizeToFloatingMiniMode(fromProgress = 0f)
                             return
                         }
                     } else if (url.contains("/watch")) {
@@ -526,6 +623,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 customFullscreenView = view
                 customViewCallback = callback
+                playerCardContainer.isSwipeDownEnabled = false
 
                 fullscreenContainer.addView(
                     view,
@@ -595,9 +693,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 1계층 탐색 뷰에서 영상을 클릭했을 때 2계층(playerWebView)을 전체 화면으로 올리고 영상을 재생합니다.
-     */
     private fun openVideoInPlayerLayer(watchUrl: String) {
         val normalizedUrl = if (watchUrl.startsWith("/")) {
             "https://m.youtube.com$watchUrl"
@@ -608,8 +703,8 @@ class MainActivity : AppCompatActivity() {
 
         currentWatchUrl = normalizedUrl
         prefs.lastWatchUrl = normalizedUrl
+        isVideoPlaying = true
 
-        // 1계층 탐색 뷰의 미리보기 비디오가 혹시 켜져 있다면 즉시 정지
         browseWebView.evaluateJavascript(
             "(function(){ var vs = document.querySelectorAll('video'); for(var i=0;i<vs.length;i++){ vs[i].muted=true; vs[i].pause(); } })();",
             null
@@ -617,6 +712,10 @@ class MainActivity : AppCompatActivity() {
 
         expandPlayerToFullWatchMode()
         if (!isSameVideoAlreadyLoaded) {
+            playerWebView.evaluateJavascript(
+                "window.__youPlayerPrepareNewVideo && window.__youPlayerPrepareNewVideo();",
+                null
+            )
             playerWebView.loadUrl(normalizedUrl)
         } else {
             playerWebView.evaluateJavascript(
@@ -624,13 +723,15 @@ class MainActivity : AppCompatActivity() {
                 null
             )
         }
+        syncForegroundPlaybackService()
     }
 
-    /**
-     * 2계층 플레이어를 전체 시청 모드(MATCH_PARENT x MATCH_PARENT)로 전환
-     */
     private fun expandPlayerToFullWatchMode() {
+        activeMorphAnimator?.cancel()
+        resetMorphTransform()
+
         playerLayerState = PlayerLayerState.FULL_WATCH
+        playerCardContainer.isSwipeDownEnabled = (customFullscreenView == null)
         playerCardContainer.visibility = View.VISIBLE
         miniVideoDragOverlay.visibility = View.GONE
         miniPlayerBar.visibility = View.GONE
@@ -651,18 +752,17 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    /**
-     * 2계층 플레이어를 페이지 이동 없이 우측 하단 16:9 플로팅 미니 영상창(196dp x 110dp)으로 0.00초 즉시 축소!
-     * -> 페이지를 이동하지 않으므로 뒤로가기 시 0.1초의 멈춤도 발생하지 않으며,
-     *    배경의 1계층(browseWebView) 홈 화면이 즉시 나타나 동시에 다른 영상을 스크롤·검색할 수 있습니다!
-     */
     private fun minimizePlayerToFloatingMiniMode() {
         if (!prefs.isKeepMiniBarOnBackEnabled) {
             closePlayerLayerCompletely()
             return
         }
 
+        activeMorphAnimator?.cancel()
+        resetMorphTransform()
+
         playerLayerState = PlayerLayerState.MINI_FLOATING
+        playerCardContainer.isSwipeDownEnabled = false
         playerCardContainer.visibility = View.VISIBLE
         miniVideoDragOverlay.visibility = View.VISIBLE
 
@@ -679,17 +779,21 @@ class MainActivity : AppCompatActivity() {
         playerCardContainer.setBackgroundResource(R.drawable.bg_mini_player)
         playerCardContainer.invalidateOutline()
 
-        // 플레이어 뷰 내부를 100vw x 100vh 순수 비디오 모드로 전환하여 16:9 미니창에 영상만 꽉 차게 표시
         playerWebView.evaluateJavascript(
             "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(true);",
             null
         )
         showMiniPlayerBar()
-        scheduleBackgroundKeepAliveResumes()
+        if (isVideoPlaying) {
+            scheduleBackgroundKeepAliveResumes()
+        }
     }
 
     private fun closePlayerLayerCompletely() {
+        activeMorphAnimator?.cancel()
+        resetMorphTransform()
         playerLayerState = PlayerLayerState.HIDDEN
+        playerCardContainer.isSwipeDownEnabled = false
         miniPlayerBar.visibility = View.GONE
         miniVideoDragOverlay.visibility = View.GONE
         playerCardContainer.visibility = View.GONE
@@ -701,27 +805,16 @@ class MainActivity : AppCompatActivity() {
         stopForegroundPlaybackService()
     }
 
-    /**
-     * 스마트 뒤로가기 핸들러:
-     * 1) 전체화면 시청 중 -> 전체화면만 해제
-     * 2) 2계층 영상 전체 시청(FULL_WATCH) 중 -> 이전 영상으로 가지 않고 0.00초 만에 미니 영상으로 축소 + 1계층 홈 화면 노출!
-     * 3) 1계층 탐색 뷰가 검색 결과(/results) 등 서브 페이지일 때 -> 1계층 탐색 뷰를 홈 화면(/)으로 이동 (미니 영상은 그대로 재생 유지!)
-     * 4) 1계층 홈 화면에서 2초 내 2회 클릭 시 앱 종료
-     */
     private fun setupSmartBackButtonHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // 1순위: 전체화면 시청 중이면 전체화면만 해제
                 if (customFullscreenView != null) {
                     exitCustomFullscreen()
                     return
                 }
 
-                // 2순위: 2계층 플레이어가 전체 화면(FULL_WATCH)일 때 뒤로가기를 누르면
-                //        여러 영상을 봤거나 재생목록이더라도 이전 영상으로 돌아가지 않고 즉시 미니 영상으로 축소 + 홈 화면 노출!
                 if (playerLayerState == PlayerLayerState.FULL_WATCH) {
-                    minimizePlayerToFloatingMiniMode()
-                    // 배경의 1계층 탐색 뷰가 만약 홈 화면이 아니면 홈 화면으로 깔끔하게 정렬
+                    animateMinimizeToFloatingMiniMode(fromProgress = 0f)
                     val browseUrl = browseWebView.url ?: YOUTUBE_MOBILE_HOME
                     if (!isCurrentlyOnHomeFeed(browseUrl)) {
                         browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
@@ -729,7 +822,6 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                // 3순위: 1계층 탐색 뷰에서 검색 결과나 서브 페이지에 있는 경우 홈 피드로 이동
                 val browseUrl = browseWebView.url ?: YOUTUBE_MOBILE_HOME
                 if (!isCurrentlyOnHomeFeed(browseUrl)) {
                     if (browseWebView.canGoBack()) {
@@ -740,7 +832,6 @@ class MainActivity : AppCompatActivity() {
                     return
                 }
 
-                // 4순위: 이미 홈 화면(/)에 있는 경우 -> 2초 내 2회 클릭 시 종료
                 val now = System.currentTimeMillis()
                 if (now - lastBackPressedTime < 2000L) {
                     syncCookiesImmediately()
@@ -783,6 +874,7 @@ class MainActivity : AppCompatActivity() {
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
 
+        playerCardContainer.isSwipeDownEnabled = (playerLayerState == PlayerLayerState.FULL_WATCH)
         setSystemBarsFullscreen(false)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
@@ -812,14 +904,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * 홈 버튼 클릭 또는 다른 앱 전환 시(onUserLeaveHint) 16:9 시스템 PiP 모드 자동 진입
+     * 홈 버튼 클릭 시:
+     * - 영상이 재생 중(isVideoPlaying == true)일 때만 자동 시스템 PiP로 진입하거나,
+     * - 이미 PiP로 진입하더라도 영상이 멈춰 있던 상태(isVideoPlaying == false)면 절대 자동 재생하지 않고 일시정지 상태를 그대로 유지합니다!
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        val hasActiveMedia = (playerLayerState != PlayerLayerState.HIDDEN) &&
-                (isVideoPlaying || currentWatchUrl.isNotBlank())
-
-        if (prefs.isAutoPipEnabled && hasActiveMedia) {
+        val hasOpenPlayer = (playerLayerState != PlayerLayerState.HIDDEN) && currentWatchUrl.isNotBlank()
+        if (prefs.isAutoPipEnabled && hasOpenPlayer && isVideoPlaying) {
             enterNativePipMode(autoTriggered = true)
         }
     }
@@ -846,7 +938,11 @@ class MainActivity : AppCompatActivity() {
                 )
                 val params = buildPipParams()
                 enterPictureInPictureMode(params)
-                scheduleBackgroundKeepAliveResumes()
+                // 중요: PiP 진입 직전에 재생 중(isVideoPlaying == true)이었을 때만 재생 유지 가드 실행!
+                // 멈춘 상태에서 PiP 버튼을 눌러 들어간 경우에는 멈춘 상태를 그대로 유지합니다.
+                if (isVideoPlaying) {
+                    scheduleBackgroundKeepAliveResumes()
+                }
             } catch (_: Exception) {
                 if (!autoTriggered) {
                     Toast.makeText(this, "PiP 모드로 전환할 수 없습니다.", Toast.LENGTH_SHORT).show()
@@ -861,24 +957,24 @@ class MainActivity : AppCompatActivity() {
 
         val actions = ArrayList<RemoteAction>()
 
-        val rewindIntent = PendingIntent.getBroadcast(
+        val prevIntent = PendingIntent.getBroadcast(
             this,
             201,
             Intent(ACTION_PIP_CONTROL).apply {
                 setPackage(packageName)
                 putExtra(
                     PlaybackForegroundService.EXTRA_COMMAND,
-                    PlaybackForegroundService.CMD_REWIND_10
+                    PlaybackForegroundService.CMD_PREV_VIDEO
                 )
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         actions.add(
             RemoteAction(
-                Icon.createWithResource(this, R.drawable.ic_back),
-                "-10초",
-                "10초 뒤로",
-                rewindIntent
+                Icon.createWithResource(this, R.drawable.ic_skip_previous),
+                "이전 영상",
+                "이전 영상",
+                prevIntent
             )
         )
 
@@ -905,31 +1001,31 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
-        val forwardIntent = PendingIntent.getBroadcast(
+        val nextIntent = PendingIntent.getBroadcast(
             this,
             203,
             Intent(ACTION_PIP_CONTROL).apply {
                 setPackage(packageName)
                 putExtra(
                     PlaybackForegroundService.EXTRA_COMMAND,
-                    PlaybackForegroundService.CMD_FORWARD_10
+                    PlaybackForegroundService.CMD_NEXT_VIDEO
                 )
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         actions.add(
             RemoteAction(
-                Icon.createWithResource(this, R.drawable.ic_play),
-                "+10초",
-                "10초 앞으로",
-                forwardIntent
+                Icon.createWithResource(this, R.drawable.ic_skip_next),
+                "다음 영상",
+                "다음 영상",
+                nextIntent
             )
         )
 
         builder.setActions(actions)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val activeMedia = (playerLayerState != PlayerLayerState.HIDDEN) && isVideoPlaying
-            builder.setAutoEnterEnabled(prefs.isAutoPipEnabled && activeMedia)
+            val shouldAutoPip = prefs.isAutoPipEnabled && (playerLayerState != PlayerLayerState.HIDDEN) && isVideoPlaying
+            builder.setAutoEnterEnabled(shouldAutoPip)
             builder.setSeamlessResizeEnabled(true)
         }
         return builder.build()
@@ -943,7 +1039,10 @@ class MainActivity : AppCompatActivity() {
         playerWebView.isInPipOrBackgroundMode = isInPictureInPictureMode
 
         if (isInPictureInPictureMode) {
-            // 시스템 PiP 팝업창에서는 playerCardContainer가 창 전체를 꽉 채우도록 전환
+            activeMorphAnimator?.cancel()
+            resetMorphTransform()
+            playerCardContainer.isSwipeDownEnabled = false
+
             topControlBar.visibility = View.GONE
             topDivider.visibility = View.GONE
             bottomDivider.visibility = View.GONE
@@ -966,7 +1065,9 @@ class MainActivity : AppCompatActivity() {
                 "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(true);",
                 null
             )
-            scheduleBackgroundKeepAliveResumes()
+            if (isVideoPlaying) {
+                scheduleBackgroundKeepAliveResumes()
+            }
         } else {
             topControlBar.visibility = View.VISIBLE
             topDivider.visibility = View.VISIBLE
@@ -978,7 +1079,6 @@ class MainActivity : AppCompatActivity() {
                 null
             )
 
-            // 시스템 PiP 진입 전 상태(전체 시청 또는 앱 내 미니 영상)로 복원
             if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
                 minimizePlayerToFloatingMiniMode()
             } else if (playerLayerState == PlayerLayerState.FULL_WATCH) {
@@ -991,10 +1091,12 @@ class MainActivity : AppCompatActivity() {
         val delays = longArrayOf(100L, 320L, 750L, 1400L)
         for (d in delays) {
             mainHandler.postDelayed({
-                playerWebView.evaluateJavascript(
-                    "window.__youPlayerForceResumeIfAllowed && window.__youPlayerForceResumeIfAllowed();",
-                    null
-                )
+                if (isVideoPlaying) {
+                    playerWebView.evaluateJavascript(
+                        "window.__youPlayerForceResumeIfAllowed && window.__youPlayerForceResumeIfAllowed();",
+                        null
+                    )
+                }
             }, d)
         }
     }
@@ -1060,9 +1162,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 취침 예약 타이머 (Sleep Timer) 설정 및 카운트다운
-     */
     private fun startOrCancelSleepTimer(minutes: Int, statusTextView: TextView? = null) {
         sleepCountDownTimer?.cancel()
         sleepCountDownTimer = null
@@ -1095,7 +1194,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 isVideoPlaying = false
                 updateMiniPlayerPlayIcon()
-                stopForegroundPlaybackService()
+                syncForegroundPlaybackService()
                 Toast.makeText(
                     this@MainActivity,
                     "취침 예약 타이머가 종료되어 재생을 멈추었습니다.",
@@ -1125,7 +1224,7 @@ class MainActivity : AppCompatActivity() {
 
         fun updateSheetSummary() {
             tvSheetAdBlockStatus.text = if (prefs.isAdBlockEnabled) {
-                "광고 0초 차단 & 자동멈춤 해제 활성"
+                "광고 0초 차단 & 3분 버퍼 가속 활성"
             } else {
                 "광고 차단 엔진 일시 중지됨"
             }
@@ -1142,7 +1241,6 @@ class MainActivity : AppCompatActivity() {
 
         updateSheetSummary()
 
-        // 취침 타이머 버튼 연동
         view.findViewById<Button>(R.id.btnTimerOff).setOnClickListener {
             startOrCancelSleepTimer(0, tvSleepTimerStatus)
         }
@@ -1270,27 +1368,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 영상을 일시정지하고 나가도(isVideoPlaying == false) 플레이어 창이 열려 있는 동안에는
+     * 포그라운드 미디어 출력 패널에 고화질 썸네일 및 이전/재생/다음 버튼이 계속 유지됩니다.
+     */
     private fun syncForegroundPlaybackService() {
         if (!prefs.isBackgroundPlayEnabled || playerLayerState == PlayerLayerState.HIDDEN) {
             stopForegroundPlaybackService()
             return
         }
 
-        if (isVideoPlaying || playerLayerState != PlayerLayerState.HIDDEN) {
-            val serviceIntent = Intent(this, PlaybackForegroundService::class.java).apply {
-                action = PlaybackForegroundService.ACTION_START_OR_UPDATE
-                putExtra(PlaybackForegroundService.EXTRA_TITLE, currentVideoTitle)
-                putExtra(PlaybackForegroundService.EXTRA_CHANNEL, currentChannelName)
-                putExtra(PlaybackForegroundService.EXTRA_IS_PLAYING, isVideoPlaying)
+        val serviceIntent = Intent(this, PlaybackForegroundService::class.java).apply {
+            action = PlaybackForegroundService.ACTION_START_OR_UPDATE
+            putExtra(PlaybackForegroundService.EXTRA_TITLE, currentVideoTitle)
+            putExtra(PlaybackForegroundService.EXTRA_CHANNEL, currentChannelName)
+            putExtra(PlaybackForegroundService.EXTRA_VIDEO_URL, currentWatchUrl)
+            putExtra(PlaybackForegroundService.EXTRA_IS_PLAYING, isVideoPlaying)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ContextCompat.startForegroundService(this, serviceIntent)
+            } else {
+                startService(serviceIntent)
             }
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    ContextCompat.startForegroundService(this, serviceIntent)
-                } else {
-                    startService(serviceIntent)
-                }
-            } catch (_: Exception) {
-            }
+        } catch (_: Exception) {
         }
     }
 
@@ -1322,12 +1423,25 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             PlaybackForegroundService.CMD_PAUSE_ONLY -> {
+                closePlayerLayerCompletely()
+            }
+            PlaybackForegroundService.CMD_PREV_VIDEO -> {
+                isVideoPlaying = true
                 playerWebView.evaluateJavascript(
-                    "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
+                    "window.__youPlayerPreviousVideo && window.__youPlayerPreviousVideo();",
                     null
                 )
-                isVideoPlaying = false
                 updateMiniPlayerPlayIcon()
+                syncForegroundPlaybackService()
+            }
+            PlaybackForegroundService.CMD_NEXT_VIDEO -> {
+                isVideoPlaying = true
+                playerWebView.evaluateJavascript(
+                    "window.__youPlayerNextVideo && window.__youPlayerNextVideo();",
+                    null
+                )
+                updateMiniPlayerPlayIcon()
+                syncForegroundPlaybackService()
             }
             PlaybackForegroundService.CMD_REWIND_10 -> {
                 playerWebView.evaluateJavascript(
@@ -1399,7 +1513,9 @@ class MainActivity : AppCompatActivity() {
                 "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
                 null
             )
-            scheduleBackgroundKeepAliveResumes()
+            if (isVideoPlaying) {
+                scheduleBackgroundKeepAliveResumes()
+            }
         } else {
             playerWebView.onPause()
         }
@@ -1414,8 +1530,11 @@ class MainActivity : AppCompatActivity() {
                 "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
                 null
             )
+            // 영상을 멈추고 나갔더라도 미디어 출력 패널에 썸네일과 컨트롤이 남아 있도록 서비스 동기화
             syncForegroundPlaybackService()
-            scheduleBackgroundKeepAliveResumes()
+            if (isVideoPlaying) {
+                scheduleBackgroundKeepAliveResumes()
+            }
         }
         super.onStop()
     }
@@ -1436,6 +1555,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         syncCookiesImmediately()
+        activeMorphAnimator?.cancel()
         sleepCountDownTimer?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         try {
@@ -1446,9 +1566,6 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    /**
-     * 1계층 탐색 뷰(browseWebView)에서 영상 클릭 시 호출되는 브릿지
-     */
     inner class YouPlayerBrowseJsBridge {
         @JavascriptInterface
         fun onVideoSelected(watchUrl: String) {
@@ -1459,9 +1576,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * 2계층 플레이어 뷰(playerWebView)와 네이티브 UI 간의 실시간 브릿지
-     */
     inner class YouPlayerJsBridge {
 
         @JavascriptInterface
@@ -1490,8 +1604,10 @@ class MainActivity : AppCompatActivity() {
             watchPage: Boolean,
             currentTimeSec: Float
         ) {
+            val urlChanged = url.contains("/watch") && url != currentWatchUrl
             val stateChanged = (playing != isVideoPlaying) ||
-                    (title.isNotBlank() && title != currentVideoTitle)
+                    (title.isNotBlank() && title != currentVideoTitle) ||
+                    urlChanged
 
             if (title.isNotBlank() && title != "YouTube") {
                 currentVideoTitle = title
