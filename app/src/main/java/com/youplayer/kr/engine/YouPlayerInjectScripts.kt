@@ -22,7 +22,10 @@ object YouPlayerInjectScripts {
         backgroundPlayEnabled: Boolean,
         autoHighQualityEnabled: Boolean = true,
         longPress2xEnabled: Boolean = true,
-        hideEndScreenEnabled: Boolean = true
+        hideEndScreenEnabled: Boolean = true,
+        blockAutoCaptionsEnabled: Boolean = true,
+        musicModeEnabled: Boolean = false,
+        hideCommunityPostsEnabled: Boolean = true
     ): String {
         return """
         (function() {
@@ -33,7 +36,10 @@ object YouPlayerInjectScripts {
                 bgPlay: $backgroundPlayEnabled,
                 autoHighQuality: $autoHighQualityEnabled,
                 longPress2x: $longPress2xEnabled,
-                hideEndScreen: $hideEndScreenEnabled
+                hideEndScreen: $hideEndScreenEnabled,
+                blockAutoCaptions: $blockAutoCaptionsEnabled,
+                musicMode: $musicModeEnabled,
+                hideCommunityPosts: $hideCommunityPostsEnabled
             };
 
             if (window.__youPlayerInitialized) {
@@ -57,32 +63,56 @@ object YouPlayerInjectScripts {
             window.__ypWatchHistory = [];
 
             // =========================================================================
-            // 0. [하얀색 버퍼 가속 1단계] navigator.connection을 100Mbps 초고속 무제한 망으로 고정
-            //    -> 유튜브 스트리밍 서버가 모바일 데이터 절약 모드를 끄고 최대 청크 크기로 버퍼를 빠르게 채움
+            // 0. 네트워크 환경 맞춤형 적응형 스트리밍(ABR) 보존
+            //    (인위적인 100Mbps 속도 위장을 제거하여 실제 와이파이/데이터 환경에 맞는 최적 화질과 빠른 초기 로딩 보장)
             // =========================================================================
             try {
-                var fastConnection = {
-                    effectiveType: '4g',
-                    type: 'wifi',
-                    downlink: 100,
-                    downlinkMax: 1000,
-                    rtt: 10,
-                    saveData: false,
-                    onchange: null,
-                    addEventListener: function() {},
-                    removeEventListener: function() {},
-                    dispatchEvent: function() { return true; }
-                };
-                Object.defineProperty(navigator, 'connection', {
-                    get: function() { return fastConnection; },
-                    configurable: true
-                });
+                if (!window.__ypConfig.autoHighQuality) {
+                    localStorage.removeItem('yt-player-quality');
+                }
             } catch (e) {}
 
             // =========================================================================
             // [1계층 전용] 홈/검색 탐색 뷰: 영상 클릭 가로채기 & 미리보기 오디오/디코더 완벽 차단
             // =========================================================================
             if (window.__ypConfig.isBrowseLayer) {
+                // 1계층 탐색 뷰에서는 인라인 미리보기 자동재생 및 오디오를 원천 차단 (단, /shorts 시청 페이지는 정상 재생 허용)
+                if (!window.__ypBrowsePlayBlocked) {
+                    window.__ypBrowsePlayBlocked = true;
+                    try {
+                        var origBrowsePlay = HTMLMediaElement.prototype.play;
+                        HTMLMediaElement.prototype.play = function() {
+                            if (location.pathname.indexOf('/shorts') === 0) {
+                                return origBrowsePlay.apply(this, arguments);
+                            }
+                            try {
+                                this.muted = true;
+                                this.pause();
+                            } catch (e) {}
+                            return Promise.resolve();
+                        };
+                    } catch (e) {}
+                    try {
+                        var previewStyle = document.createElement('style');
+                        previewStyle.id = 'yp-disable-browse-preview';
+                        previewStyle.textContent =
+                            'ytm-inline-player, #inline-preview-player, ytm-video-preview, ' +
+                            '.ytm-inline-player-renderer, ytm-thumbnail-overlay-inline-playback-renderer { ' +
+                            'display: none !important; opacity: 0 !important; pointer-events: none !important; } ' +
+                            /* 첫 화면 썸네일 선명도·색감(윤택) 업그레이드 + 탐색 시 한 화면에 더 많이 보이도록 여백 최적화 */
+                            'ytm-video-with-context-renderer img.yt-core-image, ' +
+                            'ytm-thumbnail-cover img, ' +
+                            '.video-thumbnail-img { ' +
+                            'filter: contrast(1.05) saturate(1.10) !important; ' +
+                            'image-rendering: -webkit-optimize-contrast !important; } ' +
+                            'ytm-rich-item-renderer, ytm-video-with-context-renderer { ' +
+                            'margin-bottom: 4px !important; } ' +
+                            'ytm-video-with-context-renderer .details { ' +
+                            'padding-top: 8px !important; padding-bottom: 10px !important; }';
+                        (document.head || document.documentElement).appendChild(previewStyle);
+                    } catch (e) {}
+                }
+
                 var downX = 0, downY = 0;
                 window.addEventListener('pointerdown', function(e) {
                     downX = e.clientX || 0;
@@ -105,8 +135,21 @@ object YouPlayerInjectScripts {
                     }
                 }, true);
 
-                setInterval(function() {
+                var lastShortsNotifyPath = '';
+                window.__ypBrowseTick = function() {
                     try {
+                        var isOnShortsPage = (location.pathname.indexOf('/shorts') === 0);
+                        if (isOnShortsPage) {
+                            if (lastShortsNotifyPath !== location.pathname) {
+                                lastShortsNotifyPath = location.pathname;
+                                if (window.YouPlayerBrowseBridge && window.YouPlayerBrowseBridge.onShortsEntered) {
+                                    window.YouPlayerBrowseBridge.onShortsEntered();
+                                }
+                            }
+                            return;
+                        }
+                        lastShortsNotifyPath = '';
+
                         if (window.ytcfg && window.ytcfg.data_ && window.ytcfg.data_.EXPERIMENT_FLAGS) {
                             var flags = window.ytcfg.data_.EXPERIMENT_FLAGS;
                             flags.enable_inline_muted_on_mobile = false;
@@ -120,8 +163,40 @@ object YouPlayerInjectScripts {
                                 previewVideos[i].pause();
                             }
                         }
+
+                        // [탐색 속도 & 화질 업] 지연 로딩(lazy) 해제 + 저화질(mqdefault) -> 고화질(hqdefault) 업그레이드
+                        var feedImgs = document.querySelectorAll('ytm-thumbnail-cover img, img.yt-core-image, .video-thumbnail-img');
+                        for (var k = 0; k < feedImgs.length; k++) {
+                            var img = feedImgs[k];
+                            if (img.loading === 'lazy') img.loading = 'eager';
+                            if (img.decoding !== 'async') img.decoding = 'async';
+                            var curSrc = img.getAttribute('src') || '';
+                            if (curSrc.indexOf('i.ytimg.com/vi/') !== -1 && curSrc.indexOf('/mqdefault.') !== -1 && !img.getAttribute('data-yp-hq')) {
+                                img.setAttribute('data-yp-hq', curSrc);
+                                img.onerror = function() {
+                                    var orig = this.getAttribute('data-yp-hq');
+                                    if (orig && this.src !== orig) this.src = orig;
+                                };
+                                img.src = curSrc.replace('/mqdefault.', '/hqdefault.');
+                            }
+                        }
+
+                        // [스크롤 로드 시간 단축] 바닥 1800px 전부터 다음 피드 묶음 미리 요청
+                        var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+                        var curBottom = (window.scrollY || 0) + (window.innerHeight || 0);
+                        if (docH > 0 && (docH - curBottom < 1800 || docH < (window.innerHeight || 800) * 2.2)) {
+                            var cont = document.querySelector('ytm-continuation-item-renderer, c3-next-continuation');
+                            if (cont && !cont.getAttribute('data-yp-prefetched')) {
+                                cont.setAttribute('data-yp-prefetched', '1');
+                                try {
+                                    if (typeof cont.onShow === 'function') cont.onShow();
+                                    window.dispatchEvent(new Event('scroll'));
+                                } catch (e) {}
+                            }
+                        }
                     } catch (e) {}
-                }, 250);
+                };
+                window.__ypBrowseTick();
             }
 
             // =========================================================================
@@ -158,22 +233,19 @@ object YouPlayerInjectScripts {
                     }
                 }
 
-                // (B) 하얀색 버퍼(Readahead) 한도 3분(180,000ms)으로 대폭 확장 (2배속 및 10초 스킵 시 버퍼링 방지)
-                try {
-                    if (obj.playerConfig && typeof obj.playerConfig === 'object') {
-                        if (!obj.playerConfig.mediaCommonConfig) {
-                            obj.playerConfig.mediaCommonConfig = {};
+                // (B) [하얀색 버퍼 가속] dynamicReadaheadConfig 버퍼 한도를 최대 3분(180초)으로 확장
+                if (obj.playerConfig && obj.playerConfig.mediaCommonConfig && obj.playerConfig.mediaCommonConfig.dynamicReadaheadConfig) {
+                    try {
+                        var rc = obj.playerConfig.mediaCommonConfig.dynamicReadaheadConfig;
+                        rc.maxReadAheadMediaTimeMs = 180000;
+                        if (!rc.minReadAheadMediaTimeMs || rc.minReadAheadMediaTimeMs < 20000) {
+                            rc.minReadAheadMediaTimeMs = 20000;
                         }
-                        obj.playerConfig.mediaCommonConfig.dynamicReadaheadConfig = {
-                            maxReadAheadMediaTimeMs: 180000,
-                            minReadAheadMediaTimeMs: 60000,
-                            readAheadGrowthRateMs: 30000
-                        };
-                        obj.playerConfig.mediaCommonConfig.predictableReadaheadConfig = {
-                            readaheadMs: 180000
-                        };
-                    }
-                } catch (e) {}
+                        if (!rc.readAheadGrowthRateMs || rc.readAheadGrowthRateMs < 2000) {
+                            rc.readAheadGrowthRateMs = 2000;
+                        }
+                    } catch (e) {}
+                }
 
                 if (obj.playerResponse && typeof obj.playerResponse === 'object') {
                     optimizePlayerResponseObject(obj.playerResponse, depth + 1);
@@ -288,10 +360,11 @@ object YouPlayerInjectScripts {
                             return origPause.apply(this, arguments);
                         }
 
-                        // 사용자가 화면을 직접 터치(1.2초 이내)해서 일시정지 버튼을 누른 경우 -> 명시적 일시정지로 기록!
-                        var userRecentlyTapped = (Date.now() - window.__ypLastUserTapTime) < 1200;
-                        if (userRecentlyTapped && Date.now() >= window.__ypTransitioningModeUntil) {
+                        // 사용자가 화면을 직접 터치(2.5초 이내)해서 일시정지 버튼을 누른 경우 -> 전환 타이머와 무관하게 즉시 명시적 일시정지로 기록!
+                        var userRecentlyTapped = (Date.now() - window.__ypLastUserTapTime) < 2500;
+                        if (userRecentlyTapped) {
                             window.__ypExplicitUserPause = true;
+                            window.__ypTransitioningModeUntil = 0;
                             return origPause.apply(this, arguments);
                         }
 
@@ -304,7 +377,9 @@ object YouPlayerInjectScripts {
                                             window.__ypInBackground ||
                                             (Date.now() < window.__ypTransitioningModeUntil);
 
-                        if (protectedMode) {
+                        // 중요: PiP/미니/백그라운드 전환 중 사용자가 화면을 직접 터치하지 않았는데
+                        // 시스템이 자동으로 호출하는 pause()만 방어 (일반 본 화면에서는 pause를 막지 않음)
+                        if (protectedMode && !userRecentlyTapped) {
                             var self = this;
                             setTimeout(function() {
                                 if (!window.__ypExplicitUserPause && self.paused) {
@@ -314,8 +389,6 @@ object YouPlayerInjectScripts {
                             return;
                         }
 
-                        // 일반 시청 중 화면 터치 없이 pause가 호출된 경우에도 사용자가 멈춘 상태 반영
-                        window.__ypExplicitUserPause = true;
                         return origPause.apply(this, arguments);
                     };
 
@@ -363,6 +436,7 @@ object YouPlayerInjectScripts {
                     }
                     if (window.__ypIsLongPress2xActive) {
                         window.__ypIsLongPress2xActive = false;
+                        if (document.body) document.body.classList.remove('yp-longpress-2x');
                         var v = document.querySelector('video');
                         if (v) v.playbackRate = 1.0;
                         showSpeedIndicator(false);
@@ -386,6 +460,7 @@ object YouPlayerInjectScripts {
                         var v = document.querySelector('video');
                         if (v && !v.paused) {
                             window.__ypIsLongPress2xActive = true;
+                            if (document.body) document.body.classList.add('yp-longpress-2x');
                             v.playbackRate = 2.0;
                             showSpeedIndicator(true);
                         }
@@ -436,35 +511,31 @@ object YouPlayerInjectScripts {
                         }
 
                         var v = document.querySelector('video');
+                        var curVid = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
                         if (v) {
                             // [하얀색 버퍼 가속 3단계] preload="auto" 상시 유지
                             if (v.preload !== 'auto') v.preload = 'auto';
-                            if (v.muted) v.muted = false;
-                            if (v.volume === 0) v.volume = 1.0;
-                        }
-                        if (player) {
-                            if (typeof player.isMuted === 'function' && player.isMuted() && typeof player.unMute === 'function') {
-                                player.unMute();
-                            }
-                            if (typeof player.setVolume === 'function') {
-                                player.setVolume(100);
+                            // 새 영상 진입 후 실제 재생이 시작될 때까지 음소거 해제 보장 (재생 안정화 후 1회만 완료 처리해 수동 음소거 존중)
+                            if (curVid && window.__ypUnmutedVideoId !== curVid) {
+                                if (v.muted) v.muted = false;
+                                if (v.volume === 0) v.volume = 1.0;
+                                if (player) {
+                                    if (typeof player.isMuted === 'function' && player.isMuted() && typeof player.unMute === 'function') {
+                                        player.unMute();
+                                    }
+                                    if (typeof player.setVolume === 'function') {
+                                        player.setVolume(100);
+                                    }
+                                }
+                                if (v.readyState >= 2 && !v.paused && !v.muted && v.volume > 0) {
+                                    window.__ypUnmutedVideoId = curVid;
+                                }
                             }
                         }
                     }
                 } catch (e) {}
 
-                // 2) [하얀색 버퍼 가속 4단계] ytcfg 실험 플래그에서 버퍼 제한 해제
-                try {
-                    if (window.ytcfg && window.ytcfg.data_ && window.ytcfg.data_.EXPERIMENT_FLAGS) {
-                        var flags = window.ytcfg.data_.EXPERIMENT_FLAGS;
-                        flags.html5_ReadAhead_seconds = 180;
-                        flags.html5_max_read_ahead_media_time_ms = 180000;
-                        flags.html5_min_read_ahead_media_time_ms = 60000;
-                        flags.html5_enable_high_res_logging = false;
-                    }
-                } catch (e) {}
-
-                // 3) '동영상이 일시중지되었습니다. 계속 시청하시겠습니까?' 팝업 자동 클릭
+                // 2) '동영상이 일시중지되었습니다. 계속 시청하시겠습니까?' 팝업 자동 클릭
                 try {
                     var dialogs = document.querySelectorAll(
                         'ytm-confirm-dialog-renderer, yt-confirm-dialog-renderer, tp-yt-paper-dialog, .dialog-container'
@@ -483,36 +554,71 @@ object YouPlayerInjectScripts {
                     }
                 } catch (e) {}
 
-                // 4) 고화질(1080p / 720p) 자동 우선 고정
-                if (window.__ypConfig.autoHighQuality) {
+                // 4) [상태 판별형 자동 자막(CC) 차단]
+                if (window.__ypConfig.blockAutoCaptions) {
                     try {
-                        var nowTs = Date.now();
-                        var expTs = nowTs + 30 * 86400 * 1000;
-                        localStorage.setItem('yt-player-quality', JSON.stringify({
-                            data: JSON.stringify({ quality: 1080, previousQuality: 1080 }),
-                            expiration: expTs,
-                            creation: nowTs
-                        }));
-
-                        var p = document.querySelector('#movie_player');
-                        if (p && typeof p.getAvailableQualityLevels === 'function') {
-                            var curVid = location.search || '';
-                            if (curVid && window.__ypAppliedQualityVideoId !== curVid) {
-                                var levels = p.getAvailableQualityLevels() || [];
-                                if (levels.length > 0) {
-                                    window.__ypAppliedQualityVideoId = curVid;
-                                    var targetQ = levels.indexOf('hd1080') !== -1 ? 'hd1080' :
-                                                  (levels.indexOf('hd720') !== -1 ? 'hd720' : levels[0]);
-                                    if (typeof p.setPlaybackQualityRange === 'function') {
-                                        p.setPlaybackQualityRange(targetQ, targetQ);
-                                    }
-                                    if (typeof p.setPlaybackQuality === 'function') {
-                                        p.setPlaybackQuality(targetQ);
-                                    }
-                                }
+                        if (window.__ypCaptionPrefWritten !== true) {
+                            window.__ypCaptionPrefWritten = true;
+                            localStorage.setItem('yt-html5-player-modules::subtitlesModuleData::module-enabled', 'false');
+                        }
+                        var cpPlayer = document.querySelector('#movie_player');
+                        if (cpPlayer) {
+                            if (typeof cpPlayer.unloadModule === 'function') {
+                                cpPlayer.unloadModule('captions');
+                                cpPlayer.unloadModule('cc');
+                            }
+                            if (typeof cpPlayer.setOption === 'function') {
+                                cpPlayer.setOption('captions', 'track', {});
+                                cpPlayer.setOption('cc', 'track', {});
+                            }
+                        }
+                        var ccBtns = document.querySelectorAll(
+                            '.ytm-closed-captioning-button, .ytp-subtitles-button, button[aria-label*="자막"], button[aria-label*="Captions"], button[aria-label*="Subtitles"]'
+                        );
+                        for (var c = 0; c < ccBtns.length; c++) {
+                            var ccBtn = ccBtns[c];
+                            if (ccBtn.getAttribute('aria-pressed') === 'true') {
+                                ccBtn.click();
                             }
                         }
                     } catch (e) {}
+                } else {
+                    window.__ypCaptionPrefWritten = false;
+                }
+
+                // 5) 화질 설정 & 음악 모드(저화질·저발열·저버퍼링)
+                var qVid = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
+                var qKey = qVid + '|' + (!!window.__ypConfig.musicMode) + '|' + (!!window.__ypConfig.autoHighQuality);
+                if (window.__ypAppliedQualityKey !== qKey) {
+                    window.__ypAppliedQualityKey = qKey;
+                    var qPlayer = document.querySelector('#movie_player');
+                    if (window.__ypConfig.musicMode) {
+                        try {
+                            if (qPlayer && typeof qPlayer.setPlaybackQualityRange === 'function') {
+                                qPlayer.setPlaybackQualityRange('tiny', 'small');
+                            }
+                            if (qPlayer && typeof qPlayer.setPlaybackQuality === 'function') {
+                                qPlayer.setPlaybackQuality('tiny');
+                            }
+                        } catch (e) {}
+                    } else {
+                        try {
+                            if (qPlayer && typeof qPlayer.setPlaybackQualityRange === 'function') {
+                                qPlayer.setPlaybackQualityRange('tiny', 'hd1080');
+                            }
+                        } catch (e) {}
+                        if (window.__ypConfig.autoHighQuality) {
+                            try {
+                                var nowTs = Date.now();
+                                var expTs = nowTs + 30 * 86400 * 1000;
+                                localStorage.setItem('yt-player-quality', JSON.stringify({
+                                    data: JSON.stringify({ quality: 720, previousQuality: 720 }),
+                                    expiration: expTs,
+                                    creation: nowTs
+                                }));
+                            } catch (e) {}
+                        }
+                    }
                 }
             }
 
@@ -548,6 +654,18 @@ object YouPlayerInjectScripts {
                     pipStyle.id = 'youplayer-pip-layout-css';
                     head.appendChild(pipStyle);
                     pipStyle.textContent = `
+                        /* 2배속 길게 누르기 중에는 하단 바 및 컨트롤 오버레이를 깔끔하게 숨겨 영상만 표시 */
+                        body.yp-longpress-2x .player-controls-content,
+                        body.yp-longpress-2x #player-control-overlay,
+                        body.yp-longpress-2x .ytp-chrome-top,
+                        body.yp-longpress-2x .ytp-chrome-bottom,
+                        body.yp-longpress-2x .ytp-progress-bar-container,
+                        body.yp-longpress-2x .player-controls-bottom {
+                            opacity: 0 !important;
+                            visibility: hidden !important;
+                            pointer-events: none !important;
+                        }
+
                         /* 탭하여 음소거 해제 버튼 깜빡임 숨김 */
                         .ytp-unmute,
                         ytm-sound-off-overlay {
@@ -555,13 +673,18 @@ object YouPlayerInjectScripts {
                         }
 
                         /* [A] 앱 내 스와이프 다운 미니 카드 모드:
-                           비디오의 원본 16:9 크기(100vw x 56.25vw)를 절대 변형하지 않고 상단(top: 0)에만 고정 */
+                           컨트롤 오버레이를 display:none으로 죽이지 않고 opacity:0으로만 투명화하여
+                           본 화면 복귀 시 재생/일시정지 버튼 먹통 현상을 원천 방지! */
                         body.yp-mini-card-pin ytm-mobile-topbar-renderer,
-                        body.yp-mini-card-pin #header-bar,
+                        body.yp-mini-card-pin #header-bar {
+                            display: none !important;
+                        }
                         body.yp-mini-card-pin .player-controls-content,
+                        body.yp-mini-card-pin #player-control-overlay,
                         body.yp-mini-card-pin .ytp-chrome-top,
                         body.yp-mini-card-pin .ytp-chrome-bottom {
-                            display: none !important;
+                            opacity: 0 !important;
+                            pointer-events: none !important;
                         }
                         body.yp-mini-card-pin #player-container-id,
                         body.yp-mini-card-pin .player-container {
@@ -575,16 +698,27 @@ object YouPlayerInjectScripts {
                             background: #000000 !important;
                         }
 
-                        /* [B] 안드로이드 홈 화면 시스템 PiP 팝업 모드 */
+                        /* [B] 안드로이드 홈 화면 시스템 PiP 팝업 모드:
+                           재생목록 패널은 display:none 대신 높이를 0으로 숨겨 DOM 상태를 유지함으로써
+                           PiP 상태에서 '다음 영상'을 눌렀을 때 재생목록 다음 곡을 0초 만에 즉시 찾도록 보장 */
                         body.yp-system-pip-only ytm-mobile-topbar-renderer,
                         body.yp-system-pip-only #header-bar,
-                        body.yp-system-pip-only ytm-pivot-bar-renderer,
-                        body.yp-system-pip-only .player-controls-content,
-                        body.yp-system-pip-only .ytp-chrome-top,
-                        body.yp-system-pip-only .ytp-chrome-bottom,
+                        body.yp-system-pip-only ytm-pivot-bar-renderer {
+                            display: none !important;
+                        }
                         body.yp-system-pip-only ytm-single-column-watch-next-results-renderer,
                         body.yp-system-pip-only .watch-below-the-player {
-                            display: none !important;
+                            visibility: hidden !important;
+                            height: 0 !important;
+                            overflow: hidden !important;
+                            pointer-events: none !important;
+                        }
+                        body.yp-system-pip-only .player-controls-content,
+                        body.yp-system-pip-only #player-control-overlay,
+                        body.yp-system-pip-only .ytp-chrome-top,
+                        body.yp-system-pip-only .ytp-chrome-bottom {
+                            opacity: 0 !important;
+                            pointer-events: none !important;
                         }
                         body.yp-system-pip-only #player-container-id,
                         body.yp-system-pip-only .player-container,
@@ -654,6 +788,16 @@ object YouPlayerInjectScripts {
                         }
                     `);
                 }
+                if (window.__ypConfig.blockAutoCaptions) {
+                    cssChunks.push(`
+                        .ytp-caption-window-container,
+                        .caption-window,
+                        .captions-text,
+                        .ytm-caption-window-container {
+                            display: none !important;
+                        }
+                    `);
+                }
                 adStyle.textContent = cssChunks.join('\n');
 
                 var shortsStyle = document.getElementById('youplayer-shorts-css');
@@ -679,6 +823,29 @@ object YouPlayerInjectScripts {
                     `;
                 } else {
                     shortsStyle.textContent = '';
+                }
+
+                var communityStyle = document.getElementById('youplayer-community-css');
+                if (!communityStyle) {
+                    communityStyle = document.createElement('style');
+                    communityStyle.id = 'youplayer-community-css';
+                    head.appendChild(communityStyle);
+                }
+                if (window.__ypConfig.hideCommunityPosts) {
+                    communityStyle.textContent = `
+                        ytm-backstage-post-thread-renderer,
+                        ytm-backstage-post-renderer,
+                        ytm-post-multi-image-attachment-renderer,
+                        ytm-poll-renderer,
+                        ytm-shared-post-renderer,
+                        ytm-rich-item-renderer:has(ytm-backstage-post-thread-renderer),
+                        ytm-rich-item-renderer:has(ytm-backstage-post-renderer),
+                        ytm-item-section-renderer:has(> ytm-backstage-post-thread-renderer) {
+                            display: none !important;
+                        }
+                    `;
+                } else {
+                    communityStyle.textContent = '';
                 }
             }
 
@@ -783,9 +950,60 @@ object YouPlayerInjectScripts {
                         try { video.play(); } catch (e) {}
                     }
 
+                    // 백그라운드/음원만 모드에서 영상 종료 후 1.2초 이상 다음 곡 전환이 멈춰 있으면 자동 다음 곡 트리거
+                    if (shouldKeepAlive && video && video.ended && !window.__ypExplicitUserPause) {
+                        if (window.__ypEndedUrl !== location.href) {
+                            window.__ypEndedUrl = location.href;
+                            window.__ypEndedAt = Date.now();
+                        } else if (Date.now() - (window.__ypEndedAt || 0) >= 1200 && window.__ypEndedAutoNextUrl !== location.href) {
+                            window.__ypEndedAutoNextUrl = location.href;
+                            if (window.__youPlayerNextVideo) {
+                                window.__youPlayerNextVideo();
+                            }
+                        }
+                    } else if (video && !video.ended) {
+                        window.__ypEndedUrl = '';
+                        window.__ypEndedAt = 0;
+                    }
+
+                    // [재생목록 다음 곡 12초 전 가벼운 사전 예열(Prefetch)]
+                    // 현재 곡 버퍼가 안정화된 시점(종료 12초 이내)에 다음 곡 URL 연결만 미리 예열해 전환 지연 최소화
+                    if (video && !video.paused && isFinite(video.duration) && video.duration > 20) {
+                        var remainSec = video.duration - video.currentTime;
+                        if (remainSec > 1 && remainSec <= 12) {
+                            prefetchNextPlaylistTrackOnce();
+                        }
+                    }
+
                     updatePlayerLayoutClasses();
 
                     var isPlaying = !!(video && !video.paused && !video.ended && video.readyState > 1);
+
+                    // 영상이 실제로 정상 재생 중인데 재생/일시정지 위치에 무한 로딩 스피너가 겹쳐 남아있는 경우 즉시 정리
+                    if (video && !video.paused && !video.ended && video.readyState >= 3) {
+                        var mPlayer = document.querySelector('#movie_player');
+                        if (mPlayer) {
+                            mPlayer.classList.remove('buffering-mode', 'ytp-buffering');
+                            try {
+                                if (typeof mPlayer.getPlayerState === 'function' && mPlayer.getPlayerState() !== 1) {
+                                    video.dispatchEvent(new Event('playing'));
+                                }
+                            } catch (e) {}
+                        }
+                        var spinners = document.querySelectorAll('.ytp-spinner, ytm-spinner, .player-controls-middle .spinner, .ytm-player-spinner');
+                        for (var sp = 0; sp < spinners.length; sp++) {
+                            if (spinners[sp].style.display !== 'none') {
+                                spinners[sp].style.setProperty('display', 'none', 'important');
+                            }
+                        }
+                    } else if (video && (video.paused || video.readyState < 3)) {
+                        var hiddenSpinners = document.querySelectorAll('.ytp-spinner, ytm-spinner, .player-controls-middle .spinner, .ytm-player-spinner');
+                        for (var hsp = 0; hsp < hiddenSpinners.length; hsp++) {
+                            if (hiddenSpinners[hsp].style.getPropertyValue('display') === 'none') {
+                                hiddenSpinners[hsp].style.removeProperty('display');
+                            }
+                        }
+                    }
 
                     var titleEl = document.querySelector(
                         '.slim-video-metadata-header .slim-video-information-title, ' +
@@ -803,13 +1021,14 @@ object YouPlayerInjectScripts {
                     var rawChannel = channelEl ? (channelEl.textContent || '').trim() : '';
                     var curTime = (video && isFinite(video.currentTime)) ? video.currentTime : 0;
 
-                    if (window.YouPlayerBridge && window.YouPlayerBridge.onPlaybackStateChanged) {
+                    var stateSig = rawTitle + '|' + rawChannel + '|' + location.href + '|' + isPlaying;
+                    if (window.__ypLastReportedSig !== stateSig && window.YouPlayerBridge && window.YouPlayerBridge.onPlaybackStateChanged) {
+                        window.__ypLastReportedSig = stateSig;
                         window.YouPlayerBridge.onPlaybackStateChanged(
                             rawTitle,
                             rawChannel,
                             location.href,
                             isPlaying,
-                            isWatchPage,
                             curTime
                         );
                     }
@@ -827,28 +1046,66 @@ object YouPlayerInjectScripts {
                 applyShortsDomFilter();
             };
 
+            // [핵심 수정 v21] loadVideoById()만 호출하면 영상 스트림만 바뀌고 아래 제목/댓글/재생목록 패널이
+            // 이전 영상 상태로 고정되어 전체화면·PiP까지 꼬이는 문제가 있으므로,
+            // 다른 영상으로 전환할 때는 항상 깨끗한 새 /watch 페이지로 이동해 DOM과 플레이어 상태를 100% 일치시킵니다.
+            window.__youPlayerOpenWatchSpa = function(targetUrl) {
+                window.__ypExplicitUserPause = false;
+                window.__ypTransitioningModeUntil = Date.now() + 2500;
+                location.href = targetUrl;
+                return false;
+            };
+
             // 새 영상 로드 시에는 명시적 일시정지 플래그를 초기화하고 즉시 소리 켜고 재생
             window.__youPlayerPrepareNewVideo = function() {
                 window.__ypExplicitUserPause = false;
                 window.__ypTransitioningModeUntil = Date.now() + 2000;
             };
 
-            // 미니 카드 모드로 축소/확대 시:
-            // WebView 크기를 바꾸지 않고 상단 16:9 영역만 클리핑하므로 원본 비디오 비율이 100% 그대로 보존됨!
+            // PiP 또는 미니화면에서 본 화면으로 복귀할 때 유튜브 컨트롤 UI를 깔끔하게 복원
+            // (가짜 seeking/seeked 이벤트로 플레이어 상태 머신이 꼬이는 현상 제거)
+            function wakeUpPlayerControlOverlay() {
+                try {
+                    window.__ypTransitioningModeUntil = 0;
+                    var overlays = document.querySelectorAll('#player-control-overlay, .player-controls-content, .ytp-chrome-top, .ytp-chrome-bottom');
+                    for (var i = 0; i < overlays.length; i++) {
+                        overlays[i].style.removeProperty('display');
+                        overlays[i].style.removeProperty('opacity');
+                        overlays[i].style.removeProperty('pointer-events');
+                    }
+                    var player = document.querySelector('#movie_player');
+                    if (player && typeof player.wakeUpControls === 'function') {
+                        try { player.wakeUpControls(); } catch (e) {}
+                    }
+                    window.dispatchEvent(new Event('resize'));
+                } catch (e) {}
+            }
+
+            // 미니 카드 모드로 축소/확대 시: (동일 상태 중복 호출 무시하여 스크롤 튕김 및 타이머 연장 방지)
             window.__youPlayerSetMiniCardMode = function(mini) {
+                var targetMini = !!mini;
+                var wasMini = !!window.__ypInMiniCardMode;
                 var v = document.querySelector('video');
-                if (v && v.paused) {
+                if (targetMini && v && v.paused) {
                     window.__ypExplicitUserPause = true;
                 }
-                window.__ypInMiniCardMode = !!mini;
-                window.__ypTransitioningModeUntil = Date.now() + 1200;
-                if (mini) {
-                    try { window.scrollTo(0, 0); } catch (e) {}
+                window.__ypInMiniCardMode = targetMini;
+                if (targetMini) {
+                    if (!wasMini) {
+                        window.__ypTransitioningModeUntil = Date.now() + 900;
+                        try { window.scrollTo(0, 0); } catch (e) {}
+                    }
+                } else {
+                    window.__ypInBackground = false;
+                    window.__ypTransitioningModeUntil = 0;
                 }
                 updatePlayerLayoutClasses();
-                if (!mini) {
-                    // 큰 화면 복귀 시 유튜브 레이아웃 강제 동기화
-                    try { window.dispatchEvent(new Event('resize')); } catch (e) {}
+                if (!targetMini) {
+                    if (wasMini) {
+                        try { window.scrollTo(0, 0); } catch (e) {}
+                    }
+                    wakeUpPlayerControlOverlay();
+                    setTimeout(wakeUpPlayerControlOverlay, 100);
                 } else if (v && !window.__ypExplicitUserPause) {
                     v.muted = false;
                     if (v.paused) {
@@ -859,20 +1116,24 @@ object YouPlayerInjectScripts {
 
             // 시스템 PiP 모드로 진입/해제 시:
             window.__youPlayerSetPipMode = function(enabled) {
+                var wasInPip = !!window.__ypInPipMode;
                 var v = document.querySelector('video');
                 if (enabled && v && v.paused) {
                     window.__ypExplicitUserPause = true;
                 }
                 window.__ypInPipMode = !!enabled;
-                window.__ypTransitioningModeUntil = Date.now() + 1500;
+                if (enabled) {
+                    window.__ypTransitioningModeUntil = Date.now() + 1500;
+                } else {
+                    window.__ypInBackground = false;
+                    window.__ypTransitioningModeUntil = 0;
+                }
                 updatePlayerLayoutClasses();
                 if (!enabled) {
-                    setTimeout(function() {
-                        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
-                    }, 80);
-                    setTimeout(function() {
-                        try { window.dispatchEvent(new Event('resize')); } catch (e) {}
-                    }, 260);
+                    wakeUpPlayerControlOverlay();
+                    if (wasInPip) {
+                        setTimeout(wakeUpPlayerControlOverlay, 180);
+                    }
                 } else if (v && !window.__ypExplicitUserPause && v.paused) {
                     try { v.play(); } catch (e) {}
                 }
@@ -884,7 +1145,8 @@ object YouPlayerInjectScripts {
                     window.__ypExplicitUserPause = true;
                 }
                 window.__ypInBackground = !!inBg;
-                window.__ypTransitioningModeUntil = Date.now() + 1500;
+                // 중요: 백그라운드 진입(true)일 때만 보호 타이머를 걸고, 본 화면 복귀(false) 시에는 즉시 0으로 해제해야 일시정지 버튼이 안 막힘!
+                window.__ypTransitioningModeUntil = inBg ? (Date.now() + 1500) : 0;
                 if (inBg && v && !window.__ypExplicitUserPause && v.paused) {
                     try { v.play(); } catch (e) {}
                 }
@@ -914,46 +1176,123 @@ object YouPlayerInjectScripts {
                 }
             };
 
-            // [미디어 출력 ⏭ 다음 영상 이동]
+            window.__ypPrefetchedUrl = '';
+            function prefetchNextPlaylistTrackOnce() {
+                try {
+                    var playlistItems = document.querySelectorAll('ytm-playlist-panel-video-renderer');
+                    if (!playlistItems || playlistItems.length === 0) return;
+                    var curVid = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
+                    var activeIdx = -1;
+                    for (var p = 0; p < playlistItems.length; p++) {
+                        if (playlistItems[p].hasAttribute('selected')) {
+                            activeIdx = p;
+                            break;
+                        }
+                        var linkInItem = playlistItems[p].querySelector('a[href*="/watch"]');
+                        if (curVid && linkInItem && linkInItem.href.indexOf(curVid) !== -1) {
+                            activeIdx = p;
+                        }
+                    }
+                    if (activeIdx >= 0 && activeIdx + 1 < playlistItems.length) {
+                        var nextAnchor = playlistItems[activeIdx + 1].querySelector('a[href*="/watch"]');
+                        if (nextAnchor && nextAnchor.href && window.__ypPrefetchedUrl !== nextAnchor.href) {
+                            window.__ypPrefetchedUrl = nextAnchor.href;
+                            var oldLinks = document.querySelectorAll('link[data-yp-prefetch="1"]');
+                            for (var ol = 0; ol < oldLinks.length; ol++) {
+                                if (oldLinks[ol].parentNode) oldLinks[ol].parentNode.removeChild(oldLinks[ol]);
+                            }
+                            var link = document.createElement('link');
+                            link.rel = 'prefetch';
+                            link.setAttribute('data-yp-prefetch', '1');
+                            link.href = nextAnchor.href;
+                            (document.head || document.documentElement).appendChild(link);
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            // [미디어 출력 / 블루투스 이어폰 / PiP ⏭ 다음 영상 초고속 이동]
+            // - 가짜 링크를 거치지 않고 실제 Polymer 요소(nextTrackAnchor.click())와 player.nextVideo()를 직접 호출해
+            //   백그라운드/음원만 듣기 모드에서도 딜레이 없이 즉시 다음 곡을 재생합니다!
             window.__youPlayerNextVideo = function() {
                 window.__ypExplicitUserPause = false;
+                window.__ypTransitioningModeUntil = Date.now() + 2500;
+
+                // 1) 재생목록 패널(ytm-playlist-panel-video-renderer)이 있으면 현재 곡([selected])의 바로 다음 곡 요소를 직접 click()!
+                var playlistItems = document.querySelectorAll('ytm-playlist-panel-video-renderer');
+                if (playlistItems && playlistItems.length > 0) {
+                    var curVid = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
+                    var activeIdx = -1;
+                    for (var p = 0; p < playlistItems.length; p++) {
+                        if (playlistItems[p].hasAttribute('selected')) {
+                            activeIdx = p;
+                            break;
+                        }
+                        var linkInItem = playlistItems[p].querySelector('a[href*="/watch"]');
+                        if (curVid && linkInItem && linkInItem.href.indexOf(curVid) !== -1) {
+                            activeIdx = p;
+                        }
+                    }
+                    var targetIdx = (activeIdx >= 0 && activeIdx + 1 < playlistItems.length) ? (activeIdx + 1) : -1;
+                    if (targetIdx !== -1) {
+                        var nextTrackAnchor = playlistItems[targetIdx].querySelector('a[href*="/watch"]');
+                        if (nextTrackAnchor) {
+                            try {
+                                nextTrackAnchor.click();
+                                return;
+                            } catch (e) {}
+                        }
+                    }
+                }
+
+                // 2) 화면의 실제 '다음 화살표(⏭)' 버튼이 활성 상태면 즉시 클릭
+                var nextArrowBtn = document.querySelector(
+                    '.player-controls-middle-core-buttons button[aria-label*="다음"], ' +
+                    '.player-controls-middle-core-buttons button[aria-label*="Next"], ' +
+                    'button[aria-label="다음 동영상"], ' +
+                    'button[aria-label="Next video"], ' +
+                    '.ytp-next-button'
+                );
+                if (nextArrowBtn && !nextArrowBtn.disabled && nextArrowBtn.getAttribute('aria-disabled') !== 'true') {
+                    try { nextArrowBtn.click(); return; } catch (e) {}
+                }
+
+                // 3) 플레이어 내장 API nextVideo() 호출
                 var player = document.querySelector('#movie_player');
-                // 1) 재생목록/큐 안에서 nextVideo() 지원 시 호출
                 if (player && typeof player.nextVideo === 'function') {
+                    var beforeVid = '';
+                    try { beforeVid = (player.getVideoData && player.getVideoData().video_id) || ''; } catch (e) {}
                     var beforeUrl = location.href;
                     try { player.nextVideo(); } catch (e) {}
                     setTimeout(function() {
-                        if (location.href === beforeUrl) {
+                        var afterVid = '';
+                        try { afterVid = (player.getVideoData && player.getVideoData().video_id) || ''; } catch (e) {}
+                        if (location.href === beforeUrl && (!afterVid || afterVid === beforeVid)) {
                             clickOrNavigateNextRecommendedVideo();
                         }
-                    }, 350);
+                    }, 450);
                     return;
                 }
+
                 clickOrNavigateNextRecommendedVideo();
             };
 
             function clickOrNavigateNextRecommendedVideo() {
-                // 2) 플레이어 컨트롤의 다음 버튼 탐색
-                var nextBtn = document.querySelector(
-                    '.player-controls-middle-core-buttons button[aria-label*="다음"], ' +
-                    '.player-controls-middle-core-buttons button[aria-label*="Next"], ' +
-                    '.ytp-next-button'
-                );
-                if (nextBtn && !nextBtn.disabled) {
-                    try { nextBtn.click(); return; } catch (e) {}
-                }
-                // 3) 하단 추천 다음 영상 첫 번째 항목으로 즉시 이동
                 var nextAnchors = document.querySelectorAll(
-                    'ytm-playlist-panel-video-renderer a[href*="/watch"], ' +
                     'ytm-video-with-context-renderer a[href*="/watch"], ' +
                     'ytm-compact-video-renderer a[href*="/watch"], ' +
                     'a.compact-media-item-image[href*="/watch"]'
                 );
                 var curVideoId = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
                 for (var i = 0; i < nextAnchors.length; i++) {
-                    var href = nextAnchors[i].href || '';
+                    var anchor = nextAnchors[i];
+                    var href = anchor.href || '';
                     if (href.indexOf('/watch') !== -1 && (!curVideoId || href.indexOf(curVideoId) === -1)) {
-                        location.href = href;
+                        try {
+                            anchor.click();
+                            return;
+                        } catch (e) {}
+                        window.__youPlayerOpenWatchSpa(href);
                         return;
                     }
                 }
@@ -1007,15 +1346,24 @@ object YouPlayerInjectScripts {
             ensureStyles();
             applyShortsDomFilter();
 
-            setInterval(function() {
-                ensureStyles();
-                applyShortsDomFilter();
-                if (!window.__ypConfig.isBrowseLayer) {
+            if (window.__ypConfig.isBrowseLayer) {
+                setInterval(function() {
+                    applyShortsDomFilter();
+                    if (window.__ypBrowseTick) window.__ypBrowseTick();
+                }, 800);
+            } else {
+                var ypTickCount = 0;
+                setInterval(function() {
+                    ypTickCount++;
+                    if (ypTickCount % 3 === 0) {
+                        ensureStyles();
+                        applyShortsDomFilter();
+                    }
                     safeSkipResidualVideoAd();
                     ensureInstantUnmuteAndSmoothPlayback();
                     watchdogAndReportMetadata();
-                }
-            }, 200);
+                }, 350);
+            }
         })();
         """.trimIndent()
     }

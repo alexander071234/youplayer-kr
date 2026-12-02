@@ -28,11 +28,13 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
     var isMiniFloatingMode: Boolean = false
     var onSwipeProgressChanged: ((progress: Float, dyPx: Float) -> Unit)? = null
     var onSwipeReleased: ((shouldMinimize: Boolean, currentProgress: Float) -> Unit)? = null
+    var onSwipeUpToFullscreen: (() -> Unit)? = null
 
     private val touchSlop: Int = ViewConfiguration.get(context).scaledTouchSlop
     private var downX: Float = 0f
     private var downY: Float = 0f
     private var isDraggingDown: Boolean = false
+    private var isDraggingUp: Boolean = false
     private var startedInTopVideoZone: Boolean = false
     private var velocityTracker: VelocityTracker? = null
 
@@ -63,8 +65,9 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                 downX = ev.rawX
                 downY = ev.rawY
                 isDraggingDown = false
+                isDraggingUp = false
 
-                // 상단 16:9 영상 플레이어 영역(높이 + 여유 28dp) 안에서 시작된 터치만 스와이프 축소 대상
+                // 상단 16:9 영상 플레이어 영역(높이 + 여유 28dp) 안에서 시작된 터치만 스와이프 대상
                 val videoZoneBottom = getTopVideoBoxHeightPx() + dpToPx(28)
                 startedInTopVideoZone = ev.y in 0f..videoZoneBottom.toFloat()
 
@@ -85,9 +88,18 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
                 }
+
+                // 수직 위 방향으로 스와이프하면 전체화면 전환 제스처로 가로챔
+                val upwardDy = -dy
+                if (upwardDy > touchSlop * 1.15f && upwardDy > abs(dx) * 1.25f) {
+                    isDraggingUp = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 isDraggingDown = false
+                isDraggingUp = false
                 startedInTopVideoZone = false
             }
         }
@@ -95,11 +107,41 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (isMiniFloatingMode || !isSwipeDownEnabled || !isDraggingDown) {
+        if (isMiniFloatingMode || !isSwipeDownEnabled || (!isDraggingDown && !isDraggingUp)) {
             return super.onTouchEvent(event)
         }
 
         velocityTracker?.addMovement(event)
+
+        if (isDraggingUp) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> return true
+                MotionEvent.ACTION_UP -> {
+                    val upwardDy = downY - event.rawY
+                    velocityTracker?.computeCurrentVelocity(1000)
+                    val yVelocity = velocityTracker?.yVelocity ?: 0f
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+
+                    isDraggingUp = false
+                    startedInTopVideoZone = false
+
+                    if (upwardDy > dpToPx(28) || (yVelocity < -450f && upwardDy > dpToPx(12))) {
+                        onSwipeUpToFullscreen?.invoke()
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    velocityTracker?.recycle()
+                    velocityTracker = null
+                    isDraggingUp = false
+                    startedInTopVideoZone = false
+                    return true
+                }
+            }
+            return super.onTouchEvent(event)
+        }
+
         val maxDragDist = (height * 0.58f).coerceAtLeast(dpToPx(240).toFloat())
 
         when (event.actionMasked) {

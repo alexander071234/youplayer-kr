@@ -54,7 +54,6 @@ class PlaybackForegroundService : Service() {
         super.onCreate()
         createNotificationChannel()
         initMediaSession()
-        acquireLocksForFastBuffering()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -72,6 +71,7 @@ class PlaybackForegroundService : Service() {
                     currentVideoId = newVideoId
                 }
 
+                syncLocksForPlayback(isPlaying)
                 updateMediaSessionState()
                 startForegroundCompat(buildNotification())
 
@@ -302,43 +302,60 @@ class PlaybackForegroundService : Service() {
         }
     }
 
+    private fun syncLocksForPlayback(playing: Boolean) {
+        if (playing) {
+            acquireLocksForFastBuffering()
+        } else {
+            releaseLocks()
+        }
+    }
+
     private fun acquireLocksForFastBuffering() {
         try {
-            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "YouPlayerKR::BackgroundPlaybackWakeLock"
-            ).apply {
-                setReferenceCounted(false)
-                acquire(6 * 60 * 60 * 1000L)
+            if (wakeLock?.isHeld != true) {
+                val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "YouPlayerKR::BackgroundPlaybackWakeLock"
+                ).apply {
+                    setReferenceCounted(false)
+                    acquire(6 * 60 * 60 * 1000L)
+                }
             }
         } catch (_: Exception) {
         }
         try {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-            val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                WifiManager.WIFI_MODE_FULL_LOW_LATENCY
-            } else {
-                @Suppress("DEPRECATION")
-                WifiManager.WIFI_MODE_FULL_HIGH_PERF
-            }
-            wifiLock = wm.createWifiLock(
-                lockMode,
-                "YouPlayerKR::LowLatencyBufferingWifiLock"
-            ).apply {
-                setReferenceCounted(false)
-                acquire()
+            if (wifiLock?.isHeld != true) {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                val lockMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                }
+                wifiLock = wm.createWifiLock(
+                    lockMode,
+                    "YouPlayerKR::LowLatencyBufferingWifiLock"
+                ).apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
             }
         } catch (_: Exception) {
         }
     }
 
-    override fun onDestroy() {
+    private fun releaseLocks() {
         try {
             if (wakeLock?.isHeld == true) wakeLock?.release()
             if (wifiLock?.isHeld == true) wifiLock?.release()
         } catch (_: Exception) {
         }
+    }
+
+    override fun onDestroy() {
+        releaseLocks()
+        currentThumbnailBitmap = null
         bgExecutor.shutdownNow()
         mediaSession?.release()
         super.onDestroy()
@@ -367,7 +384,6 @@ class PlaybackForegroundService : Service() {
         const val CMD_PAUSE_ONLY = "cmd_pause_only"
         const val CMD_PREV_VIDEO = "cmd_prev_video"
         const val CMD_NEXT_VIDEO = "cmd_next_video"
-        const val CMD_REWIND_10 = "cmd_rewind_10"
-        const val CMD_FORWARD_10 = "cmd_forward_10"
+        const val CMD_AUDIO_ONLY_BG = "cmd_audio_only_bg"
     }
 }

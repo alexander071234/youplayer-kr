@@ -16,6 +16,10 @@ class PreferenceManager(context: Context) {
         get() = prefs.getBoolean(KEY_HIDE_SHORTS, true)
         set(value) = prefs.edit().putBoolean(KEY_HIDE_SHORTS, value).apply()
 
+    var isHideCommunityPostsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_COMMUNITY_POSTS, true)
+        set(value) = prefs.edit().putBoolean(KEY_HIDE_COMMUNITY_POSTS, value).apply()
+
     var isBackgroundPlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_BG_PLAY, true)
         set(value) = prefs.edit().putBoolean(KEY_BG_PLAY, value).apply()
@@ -29,7 +33,7 @@ class PreferenceManager(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_MINI_BAR_ON_BACK, value).apply()
 
     var isAutoHighQualityEnabled: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_HIGH_QUALITY, true)
+        get() = prefs.getBoolean(KEY_AUTO_HIGH_QUALITY, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_HIGH_QUALITY, value).apply()
 
     var isLongPress2xEnabled: Boolean
@@ -39,6 +43,14 @@ class PreferenceManager(context: Context) {
     var isHideEndScreenEnabled: Boolean
         get() = prefs.getBoolean(KEY_HIDE_ENDSCREEN, true)
         set(value) = prefs.edit().putBoolean(KEY_HIDE_ENDSCREEN, value).apply()
+
+    var isBlockAutoCaptionsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BLOCK_AUTO_CAPTIONS, true)
+        set(value) = prefs.edit().putBoolean(KEY_BLOCK_AUTO_CAPTIONS, value).apply()
+
+    var isMusicModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MUSIC_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_MUSIC_MODE, value).apply()
 
     var blockedAdsCount: Int
         get() = prefs.getInt(KEY_BLOCKED_ADS_COUNT, 0)
@@ -70,12 +82,15 @@ class PreferenceManager(context: Context) {
         private const val PREFS_NAME = "youplayer_kr_prefs"
         private const val KEY_AD_BLOCK = "ad_block_enabled"
         private const val KEY_HIDE_SHORTS = "hide_shorts_enabled"
+        private const val KEY_HIDE_COMMUNITY_POSTS = "hide_community_posts_enabled"
         private const val KEY_BG_PLAY = "bg_play_enabled"
         private const val KEY_AUTO_PIP = "auto_pip_enabled"
         private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"
-        private const val KEY_AUTO_HIGH_QUALITY = "auto_high_quality_enabled"
+        private const val KEY_AUTO_HIGH_QUALITY = "auto_high_quality_v8_opt_in"
         private const val KEY_LONG_PRESS_2X = "long_press_2x_enabled"
         private const val KEY_HIDE_ENDSCREEN = "hide_endscreen_enabled"
+        private const val KEY_BLOCK_AUTO_CAPTIONS = "block_auto_captions_enabled"
+        private const val KEY_MUSIC_MODE = "music_mode_enabled"
         private const val KEY_BLOCKED_ADS_COUNT = "blocked_ads_count"
         private const val KEY_LAST_WATCH_URL = "last_watch_url"
         private const val KEY_LAST_VIDEO_TITLE = "last_video_title"

@@ -19,6 +19,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.CountDownTimer
@@ -26,13 +27,16 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Rational
 import android.util.TypedValue
+import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -61,6 +65,7 @@ import com.youplayer.kr.engine.YouPlayerInjectScripts
 import com.youplayer.kr.service.PlaybackForegroundService
 import com.youplayer.kr.ui.SwipeDownPlayerContainer
 import com.youplayer.kr.ui.YouPlayerWebView
+import com.youplayer.kr.update.AppUpdateManager
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -81,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerCardContainer: SwipeDownPlayerContainer
     private lateinit var playerWebView: YouPlayerWebView
     private lateinit var miniVideoDragOverlay: FrameLayout
+    private lateinit var btnMiniCardExpand: ImageButton
     private lateinit var btnMiniCardClose: ImageButton
 
     private lateinit var webProgressBar: ProgressBar
@@ -92,21 +98,14 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvAdBlockBadge: TextView
     private lateinit var btnQuickShortsToggle: TextView
+    private lateinit var tvNavMusicStatus: TextView
     private lateinit var tvNavBgStatus: TextView
-
-    // 하단 플로팅 미니바
-    private lateinit var miniPlayerBar: LinearLayout
-    private lateinit var tvMiniTitle: TextView
-    private lateinit var tvMiniSubtitle: TextView
-    private lateinit var btnMiniPlayPause: ImageButton
-    private lateinit var btnMiniReturnVideo: TextView
-    private lateinit var btnMiniClose: ImageButton
 
     // HTML5 전체화면(CustomView) 상태
     private var customFullscreenView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
-    // 플레이어 레이어 상태, 무리사이즈 모핑 진행률(0.0f=전체화면, 1.0f=미니화면) 및 드래그 오프셋 기억
+    // 플레이어 레이어 상태, 무리사이즈 모핑 진행률(0.0f=전체화면, 1.0f=미니화면) 및 드래그·핀치 크기 기억
     private var playerLayerState: PlayerLayerState = PlayerLayerState.HIDDEN
     private var currentMorphProgress: Float = 0f
     private var currentMorphClipBottomPx: Int = 0
@@ -114,6 +113,7 @@ class MainActivity : AppCompatActivity() {
     private var activeMorphAnimator: ValueAnimator? = null
     private var savedMiniOffsetX: Float = 0f
     private var savedMiniOffsetY: Float = 0f
+    private var miniWidthDp: Float = 196f
 
     // 현재 미디어 메타데이터
     private var currentVideoTitle: String = "YouPlayer 미디어"
@@ -122,12 +122,26 @@ class MainActivity : AppCompatActivity() {
     private var isVideoPlaying: Boolean = false
     private var lastBackPressedTime: Long = 0L
 
+    // 화면 터치 잠금 & OLED 화면만 끄기 오버레이
+    private lateinit var touchLockOverlay: FrameLayout
+    private lateinit var tvLockGestureHud: TextView
+    private lateinit var btnTouchLock: ImageButton
+    private lateinit var pocketScreenOffOverlay: FrameLayout
+
+    private var isTouchLocked: Boolean = false
+    private var isPocketScreenOff: Boolean = false
+    private var isSwitchingToAudioOnlyBg: Boolean = false
+    private var savedBrightnessBeforePocket: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+
     // 취침 예약 타이머 (Sleep Timer)
     private var sleepCountDownTimer: CountDownTimer? = null
     private var sleepTimerRemainingMinutes: Int = 0
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val keepAliveToken = Any()
+    private val pipExitCheckToken = Any()
     private var settingsDialog: BottomSheetDialog? = null
+    private val appUpdateManager = AppUpdateManager(this)
 
     private val mediaControlReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -165,11 +179,14 @@ class MainActivity : AppCompatActivity() {
         prefs = PreferenceManager(this)
         bindViews()
         setupTopAndBottomControls()
+        setupPocketScreenOffMode()
+        setupTouchLockAndBrightnessVolumeGestures()
         setupSwipeDownToMinimizeAndDraggableMiniOverlay()
         setupDualLayerWebViews()
         setupSmartBackButtonHandler()
         registerMediaControlReceivers()
         requestNotificationPermissionIfNeeded()
+        appUpdateManager.checkForUpdatesOnce()
 
         browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
 
@@ -200,6 +217,7 @@ class MainActivity : AppCompatActivity() {
         playerCardContainer = findViewById(R.id.playerCardContainer)
         playerWebView = findViewById(R.id.playerWebView)
         miniVideoDragOverlay = findViewById(R.id.miniVideoDragOverlay)
+        btnMiniCardExpand = findViewById(R.id.btnMiniCardExpand)
         btnMiniCardClose = findViewById(R.id.btnMiniCardClose)
 
         webProgressBar = findViewById(R.id.webProgressBar)
@@ -211,14 +229,13 @@ class MainActivity : AppCompatActivity() {
 
         tvAdBlockBadge = findViewById(R.id.tvAdBlockBadge)
         btnQuickShortsToggle = findViewById(R.id.btnQuickShortsToggle)
+        tvNavMusicStatus = findViewById(R.id.tvNavMusicStatus)
         tvNavBgStatus = findViewById(R.id.tvNavBgStatus)
 
-        miniPlayerBar = findViewById(R.id.miniPlayerBar)
-        tvMiniTitle = findViewById(R.id.tvMiniTitle)
-        tvMiniSubtitle = findViewById(R.id.tvMiniSubtitle)
-        btnMiniPlayPause = findViewById(R.id.btnMiniPlayPause)
-        btnMiniReturnVideo = findViewById(R.id.btnMiniReturnVideo)
-        btnMiniClose = findViewById(R.id.btnMiniClose)
+        touchLockOverlay = findViewById(R.id.touchLockOverlay)
+        tvLockGestureHud = findViewById(R.id.tvLockGestureHud)
+        btnTouchLock = findViewById(R.id.btnTouchLock)
+        pocketScreenOffOverlay = findViewById(R.id.pocketScreenOffOverlay)
 
         playerCardContainer.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -267,29 +284,29 @@ class MainActivity : AppCompatActivity() {
             showSettingsBottomSheet()
         }
 
-        val expandClickListener = View.OnClickListener {
+        // 미니화면 좌측 상단 확대(⤢) 버튼 및 우측 상단 닫기(✕) 버튼
+        btnMiniCardExpand.setOnClickListener {
             expandPlayerToFullWatchMode(animate = true)
         }
-        findViewById<View>(R.id.miniPlayerInfoArea).setOnClickListener(expandClickListener)
-        btnMiniReturnVideo.setOnClickListener(expandClickListener)
-
-        btnMiniPlayPause.setOnClickListener {
-            playerWebView.evaluateJavascript("window.__youPlayerTogglePlayPause && window.__youPlayerTogglePlayPause();") { result ->
-                val nowPlaying = result?.contains("true") == true
-                isVideoPlaying = nowPlaying
-                updateMiniPlayerPlayIcon()
-                syncForegroundPlaybackService()
-            }
-        }
-
-        val closeMiniListener = View.OnClickListener {
+        btnMiniCardClose.setOnClickListener {
             closePlayerLayerCompletely()
         }
-        btnMiniClose.setOnClickListener(closeMiniListener)
-        btnMiniCardClose.setOnClickListener(closeMiniListener)
 
-        findViewById<View>(R.id.navBtnBack).setOnClickListener {
-            onBackPressedDispatcher.onBackPressed()
+        val navBtnMusicMode = findViewById<View>(R.id.navBtnMusicMode)
+        navBtnMusicMode.setOnClickListener {
+            prefs.isMusicModeEnabled = !prefs.isMusicModeEnabled
+            applyLiveConfigToBothWebViews()
+            refreshTopAndBottomStatusBadges()
+            val msg = if (prefs.isMusicModeEnabled) {
+                "음악 모드 ON (저화질·저발열·버퍼링 최소화 · 길게 누르면 화면 끄기)"
+            } else {
+                "음악 모드가 해제되어 일반 화질로 재생됩니다."
+            }
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+        }
+        navBtnMusicMode.setOnLongClickListener {
+            enterPocketScreenOffMode()
+            true
         }
         findViewById<View>(R.id.navBtnHome).setOnClickListener {
             if (playerLayerState == PlayerLayerState.FULL_WATCH) {
@@ -331,14 +348,9 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupSwipeDownToMinimizeAndDraggableMiniOverlay() {
         // (A) 전체 시청 화면에서 상단 영상을 아래로 끌어내리는 실시간 스와이프 모핑 콜백
+        // 드래그 도중 매 프레임마다 JS SetMiniCardMode(true)를 중복 호출하지 않고 네이티브 모핑만 수행!
         playerCardContainer.onSwipeProgressChanged = { progress, _ ->
             activeMorphAnimator?.cancel()
-            if (progress > 0.01f) {
-                playerWebView.evaluateJavascript(
-                    "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(true);",
-                    null
-                )
-            }
             applySwipeMorphTransform(progress)
         }
 
@@ -350,17 +362,58 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // (B) 축소된 미니 영상창을 자유롭게 드래그 이동하거나 탭해서 다시 확대하는 오버레이 터치 핸들러
+        playerCardContainer.onSwipeUpToFullscreen = {
+            enterFullscreenFromWatch()
+        }
+
+        // (B) 축소된 미니 영상창:
+        // - 두 손가락 핀치 줌(ScaleGestureDetector): 미니화면 자체 크기를 160dp ~ 화면 88%까지 자유롭게 확대·축소!
+        // - 한 손가락 드래그: 위치 이동 / 하단 아래로 충분히 끌어내리면 영상 종료
+        // - 확대(⤢) 버튼 클릭: 원래 큰 시청 화면으로 복귀
         var startRawX = 0f
         var startRawY = 0f
         var initialOffsetX = 0f
         var initialOffsetY = 0f
         var isDragging = false
+        var isPinchScaling = false
+        var dismissPullDownPx = 0f
         val touchSlop = dpToPx(10)
+        val dismissThresholdPx = dpToPx(64).toFloat()
+
+        val scaleDetector = ScaleGestureDetector(
+            this,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    isPinchScaling = true
+                    isDragging = false
+                    dismissPullDownPx = 0f
+                    playerCardContainer.alpha = 1.0f
+                    return true
+                }
+
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val stageW = stageContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+                    val maxWidthDp = (stageW / resources.displayMetrics.density) * 0.88f
+                    miniWidthDp = (miniWidthDp * detector.scaleFactor).coerceIn(156f, maxWidthDp.coerceAtLeast(220f))
+                    applySwipeMorphTransform(1.0f)
+                    return true
+                }
+
+                override fun onScaleEnd(detector: ScaleGestureDetector) {
+                    isPinchScaling = false
+                }
+            }
+        )
 
         miniVideoDragOverlay.setOnTouchListener { _, event ->
             if (playerLayerState != PlayerLayerState.MINI_FLOATING) {
                 return@setOnTouchListener false
+            }
+
+            scaleDetector.onTouchEvent(event)
+            if (scaleDetector.isInProgress || event.pointerCount > 1) {
+                isPinchScaling = true
+                return@setOnTouchListener true
             }
 
             when (event.actionMasked) {
@@ -370,9 +423,12 @@ class MainActivity : AppCompatActivity() {
                     initialOffsetX = savedMiniOffsetX
                     initialOffsetY = savedMiniOffsetY
                     isDragging = false
+                    isPinchScaling = false
+                    dismissPullDownPx = 0f
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (isPinchScaling) return@setOnTouchListener true
                     val dx = event.rawX - startRawX
                     val dy = event.rawY - startRawY
                     if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
@@ -380,15 +436,41 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (isDragging) {
                         savedMiniOffsetX = initialOffsetX + dx
-                        savedMiniOffsetY = initialOffsetY + dy
+                        val rawOffsetY = initialOffsetY + dy
+                        savedMiniOffsetY = rawOffsetY
                         applySwipeMorphTransform(1.0f)
+
+                        dismissPullDownPx = (rawOffsetY - savedMiniOffsetY).coerceAtLeast(0f)
+                        if (dismissPullDownPx > 0f) {
+                            playerCardContainer.translationY = playerCardContainer.translationY + dismissPullDownPx
+                            val fadeRatio = (dismissPullDownPx / (dismissThresholdPx * 1.3f)).coerceIn(0f, 0.7f)
+                            playerCardContainer.alpha = 1.0f - fadeRatio
+                        } else {
+                            playerCardContainer.alpha = 1.0f
+                        }
                     }
                     true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (!isDragging) {
-                        expandPlayerToFullWatchMode(animate = true)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (isPinchScaling) {
+                        isPinchScaling = false
+                        dismissPullDownPx = 0f
+                        playerCardContainer.alpha = 1.0f
+                        return@setOnTouchListener true
                     }
+                    if (!isDragging) {
+                        // 내부 PiP를 가볍게 터치/탭해도 영상이 멈추지 않고 계속 재생 유지
+                        playerCardContainer.alpha = 1.0f
+                    } else if (dismissPullDownPx >= dismissThresholdPx) {
+                        playerCardContainer.alpha = 1.0f
+                        savedMiniOffsetX = 0f
+                        savedMiniOffsetY = 0f
+                        closePlayerLayerCompletely()
+                    } else {
+                        playerCardContainer.alpha = 1.0f
+                        applySwipeMorphTransform(1.0f)
+                    }
+                    dismissPullDownPx = 0f
                     true
                 }
                 else -> false
@@ -410,17 +492,21 @@ class MainActivity : AppCompatActivity() {
         val stageH = stageContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
         val videoBoxH = (stageW * 9f / 16f).toInt().coerceAtLeast(1)
 
-        val miniWidthPx = dpToPx(196).toFloat()
-        val miniScale = (miniWidthPx / stageW.toFloat()).coerceIn(0.32f, 0.75f)
+        val miniWidthPx = TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_DIP,
+            miniWidthDp,
+            resources.displayMetrics
+        )
+        val miniScale = (miniWidthPx / stageW.toFloat()).coerceIn(0.32f, 0.90f)
         val miniHeightPx = videoBoxH * miniScale
 
-        val defaultMiniLeft = stageW - miniWidthPx - dpToPx(12)
-        val defaultMiniTop = stageH - miniHeightPx - dpToPx(70)
+        val defaultMiniLeft = stageW - miniWidthPx - dpToPx(10)
+        val defaultMiniTop = stageH - miniHeightPx - dpToPx(48)
 
-        val minLeft = dpToPx(8).toFloat()
-        val maxLeft = (stageW - miniWidthPx - dpToPx(8)).coerceAtLeast(minLeft)
-        val minTop = dpToPx(8).toFloat()
-        val maxTop = (stageH - miniHeightPx - dpToPx(64)).coerceAtLeast(minTop)
+        val minLeft = dpToPx(6).toFloat()
+        val maxLeft = (stageW - miniWidthPx - dpToPx(6)).coerceAtLeast(minLeft)
+        val minTop = dpToPx(6).toFloat()
+        val maxTop = (stageH - miniHeightPx - dpToPx(46)).coerceAtLeast(minTop)
 
         val targetMiniLeft = (defaultMiniLeft + savedMiniOffsetX).coerceIn(minLeft, maxLeft)
         val targetMiniTop = (defaultMiniTop + savedMiniOffsetY).coerceIn(minTop, maxTop)
@@ -443,6 +529,45 @@ class MainActivity : AppCompatActivity() {
         playerCardContainer.invalidateOutline()
     }
 
+    private fun enterFullscreenFromWatch() {
+        if (customFullscreenView != null || playerLayerState != PlayerLayerState.FULL_WATCH) return
+        val js = """
+            (function() {
+                function tryClickFs() {
+                    var btns = document.querySelectorAll('.fullscreen-icon, button[aria-label*="전체화면"], button[aria-label*="Fullscreen"], .ytp-fullscreen-button');
+                    for (var i = 0; i < btns.length; i++) {
+                        if (btns[i] && btns[i].offsetParent !== null) {
+                            btns[i].click();
+                            return true;
+                        }
+                    }
+                    if (btns.length > 0) {
+                        btns[0].click();
+                        return true;
+                    }
+                    return false;
+                }
+                if (tryClickFs()) return;
+
+                var player = document.querySelector('#movie_player');
+                if (player) {
+                    try { if (typeof player.wakeUpControls === 'function') player.wakeUpControls(); } catch (e) {}
+                    try { if (typeof player.toggleFullscreen === 'function') { player.toggleFullscreen(); return; } } catch (e) {}
+                }
+                setTimeout(function() {
+                    if (tryClickFs()) return;
+                    var target = document.querySelector('#movie_player') || document.querySelector('video');
+                    if (target && target.requestFullscreen) {
+                        try { target.requestFullscreen(); } catch (e) {}
+                    } else if (target && target.webkitRequestFullscreen) {
+                        try { target.webkitRequestFullscreen(); } catch (e) {}
+                    }
+                }, 50);
+            })();
+        """.trimIndent()
+        playerWebView.evaluateJavascript(js, null)
+    }
+
     private fun resetMorphTransform() {
         applySwipeMorphTransform(0f)
     }
@@ -452,6 +577,9 @@ class MainActivity : AppCompatActivity() {
             closePlayerLayerCompletely()
             return
         }
+        // 새로 내부 PiP로 전환할 때는 이전 위치를 기억하지 않고 항상 기본 우측 하단 위치로 소환
+        savedMiniOffsetX = 0f
+        savedMiniOffsetY = 0f
         activeMorphAnimator?.cancel()
         playerCardContainer.isSwipeDownEnabled = false
         playerWebView.evaluateJavascript(
@@ -479,7 +607,10 @@ class MainActivity : AppCompatActivity() {
         activeMorphAnimator?.cancel()
         playerCardContainer.isMiniFloatingMode = false
         miniVideoDragOverlay.visibility = View.GONE
-        miniPlayerBar.visibility = View.GONE
+        playerWebView.evaluateJavascript(
+            "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(false);",
+            null
+        )
 
         val startP = fromProgress.coerceIn(0.01f, 1.0f)
         activeMorphAnimator = ValueAnimator.ofFloat(startP, 0.0f).apply {
@@ -504,8 +635,8 @@ class MainActivity : AppCompatActivity() {
         cookieManager.setAcceptThirdPartyCookies(playerWebView, true)
         cookieManager.flush()
 
-        configureCommonWebSettings(browseWebView, allowBg = false)
-        configureCommonWebSettings(playerWebView, allowBg = prefs.isBackgroundPlayEnabled)
+        configureCommonWebSettings(browseWebView, allowBg = false, requireUserGesture = false)
+        configureCommonWebSettings(playerWebView, allowBg = prefs.isBackgroundPlayEnabled, requireUserGesture = false)
 
         // [하얀색 버퍼 가속 4단계] 2계층 영상 플레이어 렌더러 프로세스에 최우선 CPU/네트워크 우선순위 부여
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -515,9 +646,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 1계층 탐색 뷰 브릿지 & 클라이언트
+        // 1계층 탐색 뷰 브릿지 & 클라이언트 (2층 플레이어 전용 YouPlayerBridge 중복 장착 제거)
         browseWebView.addJavascriptInterface(YouPlayerBrowseJsBridge(), "YouPlayerBrowseBridge")
-        browseWebView.addJavascriptInterface(YouPlayerJsBridge(), "YouPlayerBridge")
 
         browseWebView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -657,6 +787,8 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 fullscreenContainer.visibility = View.VISIBLE
+                bottomControlBar.visibility = View.GONE
+                bottomDivider.visibility = View.GONE
                 setSystemBarsFullscreen(true)
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
@@ -667,14 +799,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun configureCommonWebSettings(wv: YouPlayerWebView, allowBg: Boolean) {
+    private fun configureCommonWebSettings(
+        wv: YouPlayerWebView,
+        allowBg: Boolean,
+        requireUserGesture: Boolean = false
+    ) {
         wv.allowBackgroundPlayback = allowBg
         wv.setBackgroundColor(Color.BLACK)
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            mediaPlaybackRequiresUserGesture = false
+            mediaPlaybackRequiresUserGesture = requireUserGesture
             loadsImagesAutomatically = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             cacheMode = WebSettings.LOAD_DEFAULT
@@ -736,11 +872,29 @@ class MainActivity : AppCompatActivity() {
 
         expandPlayerToFullWatchMode()
         if (!isSameVideoAlreadyLoaded) {
-            playerWebView.evaluateJavascript(
-                "window.__youPlayerPrepareNewVideo && window.__youPlayerPrepareNewVideo();",
-                null
-            )
-            playerWebView.loadUrl(normalizedUrl)
+            val currentLoadedPlayerUrl = playerWebView.url ?: ""
+            val escapedUrl = normalizedUrl.replace("'", "\\'")
+            if (currentLoadedPlayerUrl.contains("youtube.com")) {
+                // 전체 새로고침(loadUrl) 대신 이미 예열된 유튜브 SPA 내부 라우터로 영상 스트림만 0초에 즉시 교체!
+                playerWebView.evaluateJavascript(
+                    """
+                    (function() {
+                        if (window.__youPlayerOpenWatchSpa) {
+                            window.__youPlayerOpenWatchSpa('$escapedUrl');
+                        } else {
+                            location.href = '$escapedUrl';
+                        }
+                    })();
+                    """.trimIndent(),
+                    null
+                )
+            } else {
+                playerWebView.evaluateJavascript(
+                    "window.__youPlayerPrepareNewVideo && window.__youPlayerPrepareNewVideo();",
+                    null
+                )
+                playerWebView.loadUrl(normalizedUrl)
+            }
         } else {
             playerWebView.evaluateJavascript(
                 "window.__youPlayerForceResumeIfAllowed && window.__youPlayerForceResumeIfAllowed();",
@@ -757,19 +911,30 @@ class MainActivity : AppCompatActivity() {
         }
 
         activeMorphAnimator?.cancel()
+        cancelBackgroundKeepAliveResumes()
         playerLayerState = PlayerLayerState.FULL_WATCH
         playerCardContainer.isMiniFloatingMode = false
         playerCardContainer.isSwipeDownEnabled = (customFullscreenView == null)
         playerCardContainer.visibility = View.VISIBLE
         miniVideoDragOverlay.visibility = View.GONE
-        miniPlayerBar.visibility = View.GONE
+
+        // 전체 시청 중에는 1층 탐색 뷰를 일시 정지해 CPU·버퍼링 대역폭을 2층 플레이어에 100% 집중!
+        browseWebView.onPause()
 
         applySwipeMorphTransform(0f)
 
         playerWebView.evaluateJavascript(
-            "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(false);",
+            """
+            (function() {
+                window.__ypInPipMode = false;
+                window.__ypInBackground = false;
+                window.__ypTransitioningModeUntil = 0;
+                if (window.__youPlayerSetMiniCardMode) window.__youPlayerSetMiniCardMode(false);
+            })();
+            """.trimIndent(),
             null
         )
+        updateTouchLockButtonVisibility()
     }
 
     private fun minimizePlayerToFloatingMiniMode() {
@@ -778,13 +943,19 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (isTouchLocked) {
+            setTouchLockEnabled(false)
+        }
+        if (playerLayerState != PlayerLayerState.MINI_FLOATING) {
+            savedMiniOffsetX = 0f
+            savedMiniOffsetY = 0f
+        }
         activeMorphAnimator?.cancel()
         playerLayerState = PlayerLayerState.MINI_FLOATING
         playerCardContainer.isSwipeDownEnabled = false
         playerCardContainer.isMiniFloatingMode = true
         playerCardContainer.visibility = View.VISIBLE
 
-        // 미니 드래그 오버레이는 클리핑된 상단 16:9 영상 박스 영역(0..videoBoxH)에만 정확히 배치
         val stageW = stageContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val videoBoxH = (stageW * 9f / 16f).toInt().coerceAtLeast(1)
         miniVideoDragOverlay.layoutParams = FrameLayout.LayoutParams(
@@ -793,29 +964,39 @@ class MainActivity : AppCompatActivity() {
         )
         miniVideoDragOverlay.visibility = View.VISIBLE
 
-        // 주의: playerCardContainer.layoutParams는 절대 변경하지 않고 MATCH_PARENT를 유지한 채
-        //       applySwipeMorphTransform(1.0f)로 클리핑 및 스케일만 적용하여 WebView 비율 깨짐을 원천 차단!
         applySwipeMorphTransform(1.0f)
+
+        // 미니 화면으로 나올 때 1층 탐색 뷰를 즉시 재개해 스크롤·검색이 가능하도록 복원
+        browseWebView.onResume()
 
         playerWebView.evaluateJavascript(
             "window.__youPlayerSetMiniCardMode && window.__youPlayerSetMiniCardMode(true);",
             null
         )
-        showMiniPlayerBar()
+        updateTouchLockButtonVisibility()
         if (isVideoPlaying) {
             scheduleBackgroundKeepAliveResumes()
         }
     }
 
     private fun closePlayerLayerCompletely() {
+        if (isTouchLocked) {
+            setTouchLockEnabled(false)
+        }
+        if (playerLayerState != PlayerLayerState.MINI_FLOATING) {
+            savedMiniOffsetX = 0f
+            savedMiniOffsetY = 0f
+        }
         activeMorphAnimator?.cancel()
         playerLayerState = PlayerLayerState.HIDDEN
         playerCardContainer.isSwipeDownEnabled = false
         playerCardContainer.isMiniFloatingMode = false
-        miniPlayerBar.visibility = View.GONE
+        playerCardContainer.alpha = 1.0f
         miniVideoDragOverlay.visibility = View.GONE
         playerCardContainer.visibility = View.GONE
         resetMorphTransform()
+        updateTouchLockButtonVisibility()
+        browseWebView.onResume()
         playerWebView.evaluateJavascript(
             "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
             null
@@ -824,9 +1005,179 @@ class MainActivity : AppCompatActivity() {
         stopForegroundPlaybackService()
     }
 
+    /**
+     * [v9] 1. OLED 화면만 끄기 (포켓 모드):
+     * 전원 버튼을 누르지 않고도 순수 블랙(#000000) 오버레이를 덮고 밝기를 최소로 낮춰
+     * OLED 배터리를 절약한 채 음악/오디오를 감상하며, 화면을 두 번 빠르게 터치하면 즉시 복귀합니다.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupPocketScreenOffMode() {
+        val doubleTapDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    exitPocketScreenOffMode()
+                    return true
+                }
+            }
+        )
+        pocketScreenOffOverlay.setOnTouchListener { _, event ->
+            doubleTapDetector.onTouchEvent(event)
+            true
+        }
+    }
+
+    private fun enterPocketScreenOffMode() {
+        if (isPocketScreenOff) return
+        isPocketScreenOff = true
+        val lp = window.attributes
+        savedBrightnessBeforePocket = lp.screenBrightness
+        lp.screenBrightness = 0.005f
+        window.attributes = lp
+
+        pocketScreenOffOverlay.visibility = View.VISIBLE
+        setSystemBarsFullscreen(true)
+    }
+
+    private fun exitPocketScreenOffMode() {
+        if (!isPocketScreenOff) return
+        isPocketScreenOff = false
+        pocketScreenOffOverlay.visibility = View.GONE
+
+        val lp = window.attributes
+        lp.screenBrightness = savedBrightnessBeforePocket
+        window.attributes = lp
+
+        if (customFullscreenView == null) {
+            setSystemBarsFullscreen(false)
+        }
+        Toast.makeText(this, "화면만 끄기 모드가 해제되었습니다.", Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * [v9] 2. 화면 터치 잠금 + 좌/우 상하 스와이프 밝기·음량 조절:
+     * 기존 유튜브 스와이프 다운(화면 내리기)과 충돌하지 않도록,
+     * 자물쇠 버튼을 눌러 '화면 터치 잠금'을 켠 상태에서만 좌측 상하(밝기) · 우측 상하(음량) 조절이 작동합니다.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupTouchLockAndBrightnessVolumeGestures() {
+        btnTouchLock.setOnClickListener {
+            setTouchLockEnabled(!isTouchLocked)
+        }
+
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val hideHudRunnable = Runnable { tvLockGestureHud.visibility = View.GONE }
+
+        var downY = 0f
+        var isLeftSide = true
+        var startBrightness = 0.5f
+        var startVolume = 0
+        var maxVolume = 15
+        var isSwiping = false
+        val touchSlop = dpToPx(8)
+
+        touchLockOverlay.setOnTouchListener { view, event ->
+            if (!isTouchLocked) return@setOnTouchListener false
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.rawY
+                    isLeftSide = event.x < (view.width / 2f)
+                    isSwiping = false
+
+                    val curB = window.attributes.screenBrightness
+                    startBrightness = if (curB < 0f) 0.5f else curB
+                    maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                    startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dy = downY - event.rawY // 위로 올리면 양수(+), 아래로 내리면 음수(-)
+                    if (!isSwiping && abs(dy) > touchSlop) {
+                        isSwiping = true
+                    }
+                    if (isSwiping) {
+                        val rangePx = (view.height * 0.55f).coerceAtLeast(dpToPx(220).toFloat())
+                        val deltaRatio = dy / rangePx
+
+                        mainHandler.removeCallbacks(hideHudRunnable)
+                        tvLockGestureHud.visibility = View.VISIBLE
+
+                        if (isLeftSide) {
+                            val nextB = (startBrightness + deltaRatio).coerceIn(0.02f, 1.0f)
+                            val lp = window.attributes
+                            lp.screenBrightness = nextB
+                            window.attributes = lp
+                            val pct = (nextB * 100).toInt()
+                            tvLockGestureHud.text = "☀️ 화면 밝기 $pct%"
+                        } else {
+                            val nextVol = (startVolume + (deltaRatio * maxVolume)).toInt().coerceIn(0, maxVolume)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                            val pct = ((nextVol.toFloat() / maxVolume) * 100).toInt()
+                            tvLockGestureHud.text = "🔊 미디어 음량 $pct%"
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    if (!isSwiping) {
+                        mainHandler.removeCallbacks(hideHudRunnable)
+                        tvLockGestureHud.text = "🔒 터치 잠금 중 (좌: 밝기 · 우: 음량 스와이프)"
+                        tvLockGestureHud.visibility = View.VISIBLE
+                        mainHandler.postDelayed(hideHudRunnable, 1500L)
+                    } else {
+                        mainHandler.removeCallbacks(hideHudRunnable)
+                        mainHandler.postDelayed(hideHudRunnable, 900L)
+                    }
+                    isSwiping = false
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun setTouchLockEnabled(locked: Boolean) {
+        isTouchLocked = locked
+        if (locked) {
+            touchLockOverlay.visibility = View.VISIBLE
+            btnTouchLock.setImageResource(R.drawable.ic_lock)
+            playerCardContainer.isSwipeDownEnabled = false
+            Toast.makeText(
+                this,
+                "화면 터치 잠금 ON (좌측 상하: 밝기 · 우측 상하: 음량)",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            touchLockOverlay.visibility = View.GONE
+            tvLockGestureHud.visibility = View.GONE
+            btnTouchLock.setImageResource(R.drawable.ic_lock_open)
+            playerCardContainer.isSwipeDownEnabled =
+                (playerLayerState == PlayerLayerState.FULL_WATCH && customFullscreenView == null)
+            Toast.makeText(this, "화면 터치 잠금이 해제되었습니다.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun updateTouchLockButtonVisibility() {
+        val show = !isInPictureInPictureMode &&
+                (playerLayerState == PlayerLayerState.FULL_WATCH || customFullscreenView != null)
+        btnTouchLock.visibility = if (show) View.VISIBLE else View.GONE
+        if (!show && isTouchLocked) {
+            setTouchLockEnabled(false)
+        }
+    }
+
     private fun setupSmartBackButtonHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (isPocketScreenOff) {
+                    exitPocketScreenOffMode()
+                    return
+                }
+                if (isTouchLocked) {
+                    setTouchLockEnabled(false)
+                    return
+                }
                 if (customFullscreenView != null) {
                     exitCustomFullscreen()
                     return
@@ -872,19 +1223,6 @@ class MainActivity : AppCompatActivity() {
         return clean == "https://m.youtube.com" || clean == "https://www.youtube.com" || clean.isEmpty()
     }
 
-    private fun showMiniPlayerBar() {
-        if (isInPictureInPictureMode) return
-        tvMiniTitle.text = currentVideoTitle.ifBlank { prefs.lastVideoTitle }
-        tvMiniSubtitle.text = "${currentChannelName.ifBlank { prefs.lastChannelName }} · 미니창 드래그 이동 · 탭하여 확대"
-        updateMiniPlayerPlayIcon()
-        miniPlayerBar.visibility = View.VISIBLE
-    }
-
-    private fun updateMiniPlayerPlayIcon() {
-        val iconRes = if (isVideoPlaying) R.drawable.ic_pause else R.drawable.ic_play
-        btnMiniPlayPause.setImageResource(iconRes)
-    }
-
     fun exitCustomFullscreen() {
         val view = customFullscreenView ?: return
         fullscreenContainer.removeView(view)
@@ -894,6 +1232,10 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = null
 
         playerCardContainer.isSwipeDownEnabled = (playerLayerState == PlayerLayerState.FULL_WATCH)
+        if (!isInPictureInPictureMode) {
+            bottomDivider.visibility = View.VISIBLE
+            bottomControlBar.visibility = View.VISIBLE
+        }
         setSystemBarsFullscreen(false)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
@@ -976,24 +1318,24 @@ class MainActivity : AppCompatActivity() {
 
         val actions = ArrayList<RemoteAction>()
 
-        val prevIntent = PendingIntent.getBroadcast(
+        val audioOnlyIntent = PendingIntent.getBroadcast(
             this,
             201,
             Intent(ACTION_PIP_CONTROL).apply {
                 setPackage(packageName)
                 putExtra(
                     PlaybackForegroundService.EXTRA_COMMAND,
-                    PlaybackForegroundService.CMD_PREV_VIDEO
+                    PlaybackForegroundService.CMD_AUDIO_ONLY_BG
                 )
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         actions.add(
             RemoteAction(
-                Icon.createWithResource(this, R.drawable.ic_skip_previous),
-                "이전 영상",
-                "이전 영상",
-                prevIntent
+                Icon.createWithResource(this, R.drawable.ic_headphones),
+                "음원만",
+                "영상 끄고 음원만 듣기",
+                audioOnlyIntent
             )
         )
 
@@ -1058,6 +1400,8 @@ class MainActivity : AppCompatActivity() {
         playerWebView.isInPipOrBackgroundMode = isInPictureInPictureMode
 
         if (isInPictureInPictureMode) {
+            if (isPocketScreenOff) exitPocketScreenOffMode()
+            if (isTouchLocked) setTouchLockEnabled(false)
             activeMorphAnimator?.cancel()
             resetMorphTransform()
             playerCardContainer.isSwipeDownEnabled = false
@@ -1067,8 +1411,8 @@ class MainActivity : AppCompatActivity() {
             topDivider.visibility = View.GONE
             bottomDivider.visibility = View.GONE
             bottomControlBar.visibility = View.GONE
-            miniPlayerBar.visibility = View.GONE
             miniVideoDragOverlay.visibility = View.GONE
+            btnTouchLock.visibility = View.GONE
             settingsDialog?.dismiss()
 
             playerCardContainer.visibility = View.VISIBLE
@@ -1082,26 +1426,89 @@ class MainActivity : AppCompatActivity() {
                 scheduleBackgroundKeepAliveResumes()
             }
         } else {
-            topControlBar.visibility = View.VISIBLE
-            topDivider.visibility = View.VISIBLE
+            // [핵심 수정 v13] 사용자가 PiP 창에서 '🎧 음원만' 버튼을 눌렀을 때:
+            // 아래의 본 화면 복귀 코드(isInPipOrBackgroundMode = false / SetBackgroundState(false))가
+            // 실행되어 음원이 멈추는 현상을 막기 위해 최상단에서 즉시 백그라운드 모드로 고정 후 return!
+            if (isSwitchingToAudioOnlyBg) {
+                isSwitchingToAudioOnlyBg = false
+                isVideoPlaying = true
+                playerWebView.isInPipOrBackgroundMode = true
+                playerWebView.evaluateJavascript(
+                    """
+                    (function() {
+                        window.__ypExplicitUserPause = false;
+                        window.__ypInPipMode = false;
+                        window.__ypInBackground = true;
+                        window.__ypTransitioningModeUntil = Date.now() + 3500;
+                        var v = document.querySelector('video');
+                        if (v && v.paused) { try { v.play(); } catch (e) {} }
+                    })();
+                    """.trimIndent(),
+                    null
+                )
+                syncForegroundPlaybackService()
+                scheduleBackgroundKeepAliveResumes()
+                return
+            }
+
+            // 상단 바는 영구 제거 상태(GONE)로 유지하고 하단 바만 복원
+            topControlBar.visibility = View.GONE
+            topDivider.visibility = View.GONE
             bottomDivider.visibility = View.VISIBLE
             bottomControlBar.visibility = View.VISIBLE
 
-            playerWebView.evaluateJavascript(
-                "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(false);",
-                null
-            )
+            cancelBackgroundKeepAliveResumes()
+            mainHandler.removeCallbacksAndMessages(pipExitCheckToken)
 
-            if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
-                minimizePlayerToFloatingMiniMode()
-            } else if (playerLayerState == PlayerLayerState.FULL_WATCH) {
-                expandPlayerToFullWatchMode()
-            }
+            // 외부 PiP에서 'X(닫기)' 버튼을 눌렀는지, '확대(본 화면 복귀)' 버튼을 눌렀는지 판별
+            mainHandler.postDelayed({
+                val isAppVisible = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+                if (!isInPictureInPictureMode && !isAppVisible) {
+                    // X 버튼으로 PiP를 닫은 경우: 재생 정지 + 미디어 출력 흔적 유지 + PiP 고정 CSS 즉시 해제
+                    isVideoPlaying = false
+                    playerWebView.isInPipOrBackgroundMode = false
+                    playerWebView.evaluateJavascript(
+                        """
+                        (function() {
+                            window.__ypExplicitUserPause = true;
+                            if (window.__youPlayerSetPipMode) window.__youPlayerSetPipMode(false);
+                            var v = document.querySelector('video');
+                            if (v) v.pause();
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                    syncForegroundPlaybackService()
+                } else if (!isInPictureInPictureMode && isAppVisible) {
+                    // 확대 버튼으로 본 화면에 복귀한 경우: 백그라운드 플래그 해제 및 컨트롤 복구
+                    playerWebView.isInPipOrBackgroundMode = false
+                    playerWebView.requestFocus()
+                    playerWebView.evaluateJavascript(
+                        """
+                        (function() {
+                            if (window.__youPlayerSetBackgroundState) window.__youPlayerSetBackgroundState(false);
+                            if (window.__youPlayerSetPipMode) window.__youPlayerSetPipMode(false);
+                        })();
+                        """.trimIndent(),
+                        null
+                    )
+                    if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
+                        minimizePlayerToFloatingMiniMode()
+                    } else if (playerLayerState == PlayerLayerState.FULL_WATCH) {
+                        expandPlayerToFullWatchMode()
+                    }
+                }
+            }, pipExitCheckToken, 240L)
         }
     }
 
+    private fun cancelBackgroundKeepAliveResumes() {
+        mainHandler.removeCallbacksAndMessages(keepAliveToken)
+    }
+
     private fun scheduleBackgroundKeepAliveResumes() {
-        val delays = longArrayOf(100L, 320L, 750L, 1400L)
+        cancelBackgroundKeepAliveResumes()
+        val delays = longArrayOf(80L, 250L, 550L, 1000L, 1800L, 2800L)
         for (d in delays) {
             mainHandler.postDelayed({
                 if (isVideoPlaying) {
@@ -1110,7 +1517,7 @@ class MainActivity : AppCompatActivity() {
                         null
                     )
                 }
-            }, d)
+            }, keepAliveToken, d)
         }
     }
 
@@ -1122,9 +1529,23 @@ class MainActivity : AppCompatActivity() {
             backgroundPlayEnabled = prefs.isBackgroundPlayEnabled,
             autoHighQualityEnabled = prefs.isAutoHighQualityEnabled,
             longPress2xEnabled = prefs.isLongPress2xEnabled,
-            hideEndScreenEnabled = prefs.isHideEndScreenEnabled
+            hideEndScreenEnabled = prefs.isHideEndScreenEnabled,
+            blockAutoCaptionsEnabled = prefs.isBlockAutoCaptionsEnabled,
+            musicModeEnabled = prefs.isMusicModeEnabled,
+            hideCommunityPostsEnabled = prefs.isHideCommunityPostsEnabled
         )
         wv.evaluateJavascript(script, null)
+        if (!isBrowseLayer && wv.isInPipOrBackgroundMode) {
+            val stateJs = if (isInPictureInPictureMode) {
+                "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(true);"
+            } else {
+                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);"
+            }
+            wv.evaluateJavascript(stateJs, null)
+            if (isVideoPlaying) {
+                scheduleBackgroundKeepAliveResumes()
+            }
+        }
     }
 
     private fun applyLiveConfigToBothWebViews() {
@@ -1136,7 +1557,10 @@ class MainActivity : AppCompatActivity() {
                     bgPlay: ${prefs.isBackgroundPlayEnabled},
                     autoHighQuality: ${prefs.isAutoHighQualityEnabled},
                     longPress2x: ${prefs.isLongPress2xEnabled},
-                    hideEndScreen: ${prefs.isHideEndScreenEnabled}
+                    hideEndScreen: ${prefs.isHideEndScreenEnabled},
+                    blockAutoCaptions: ${prefs.isBlockAutoCaptionsEnabled},
+                    musicMode: ${prefs.isMusicModeEnabled},
+                    hideCommunityPosts: ${prefs.isHideCommunityPostsEnabled}
                 });
             }
         """.trimIndent()
@@ -1164,6 +1588,14 @@ class MainActivity : AppCompatActivity() {
             btnQuickShortsToggle.text = "쇼츠표시 중"
             btnQuickShortsToggle.setBackgroundResource(R.drawable.bg_chip_inactive)
             btnQuickShortsToggle.setTextColor(Color.parseColor("#94A3B8"))
+        }
+
+        if (prefs.isMusicModeEnabled) {
+            tvNavMusicStatus.text = "음악모드 ON"
+            tvNavMusicStatus.setTextColor(Color.parseColor("#10B981"))
+        } else {
+            tvNavMusicStatus.text = "음악모드 OFF"
+            tvNavMusicStatus.setTextColor(Color.parseColor("#94A3B8"))
         }
 
         if (prefs.isBackgroundPlayEnabled) {
@@ -1206,7 +1638,6 @@ class MainActivity : AppCompatActivity() {
                     null
                 )
                 isVideoPlaying = false
-                updateMiniPlayerPlayIcon()
                 syncForegroundPlaybackService()
                 Toast.makeText(
                     this@MainActivity,
@@ -1229,6 +1660,8 @@ class MainActivity : AppCompatActivity() {
 
         val switchAdBlock = view.findViewById<SwitchCompat>(R.id.switchAdBlock)
         val switchHideShorts = view.findViewById<SwitchCompat>(R.id.switchHideShorts)
+        val switchHideCommunityPosts = view.findViewById<SwitchCompat>(R.id.switchHideCommunityPosts)
+        val switchBlockAutoCaptions = view.findViewById<SwitchCompat>(R.id.switchBlockAutoCaptions)
         val switchKeepMiniBarOnBack = view.findViewById<SwitchCompat>(R.id.switchKeepMiniBarOnBack)
         val switchAutoHighQuality = view.findViewById<SwitchCompat>(R.id.switchAutoHighQuality)
         val switchLongPress2x = view.findViewById<SwitchCompat>(R.id.switchLongPress2x)
@@ -1269,6 +1702,8 @@ class MainActivity : AppCompatActivity() {
 
         switchAdBlock.isChecked = prefs.isAdBlockEnabled
         switchHideShorts.isChecked = prefs.isHideShortsEnabled
+        switchHideCommunityPosts.isChecked = prefs.isHideCommunityPostsEnabled
+        switchBlockAutoCaptions.isChecked = prefs.isBlockAutoCaptionsEnabled
         switchKeepMiniBarOnBack.isChecked = prefs.isKeepMiniBarOnBackEnabled
         switchAutoHighQuality.isChecked = prefs.isAutoHighQualityEnabled
         switchLongPress2x.isChecked = prefs.isLongPress2xEnabled
@@ -1286,6 +1721,16 @@ class MainActivity : AppCompatActivity() {
             prefs.isHideShortsEnabled = isChecked
             applyLiveConfigToBothWebViews()
             refreshTopAndBottomStatusBadges()
+        }
+
+        switchHideCommunityPosts.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isHideCommunityPostsEnabled = isChecked
+            applyLiveConfigToBothWebViews()
+        }
+
+        switchBlockAutoCaptions.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isBlockAutoCaptionsEnabled = isChecked
+            applyLiveConfigToBothWebViews()
         }
 
         switchKeepMiniBarOnBack.setOnCheckedChangeListener { _, isChecked ->
@@ -1369,6 +1814,11 @@ class MainActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
+        view.findViewById<Button>(R.id.btnCheckUpdates).setOnClickListener {
+            dialog.dismiss()
+            appUpdateManager.checkForUpdatesManually()
+        }
+
         dialog.show()
     }
 
@@ -1424,7 +1874,6 @@ class MainActivity : AppCompatActivity() {
                     { res ->
                         val nowPlaying = res?.contains("true") == true
                         isVideoPlaying = nowPlaying
-                        updateMiniPlayerPlayIcon()
                         syncForegroundPlaybackService()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                             try {
@@ -1444,8 +1893,8 @@ class MainActivity : AppCompatActivity() {
                     "window.__youPlayerPreviousVideo && window.__youPlayerPreviousVideo();",
                     null
                 )
-                updateMiniPlayerPlayIcon()
                 syncForegroundPlaybackService()
+                scheduleBackgroundKeepAliveResumes()
             }
             PlaybackForegroundService.CMD_NEXT_VIDEO -> {
                 isVideoPlaying = true
@@ -1453,20 +1902,27 @@ class MainActivity : AppCompatActivity() {
                     "window.__youPlayerNextVideo && window.__youPlayerNextVideo();",
                     null
                 )
-                updateMiniPlayerPlayIcon()
                 syncForegroundPlaybackService()
+                scheduleBackgroundKeepAliveResumes()
             }
-            PlaybackForegroundService.CMD_REWIND_10 -> {
+            PlaybackForegroundService.CMD_AUDIO_ONLY_BG -> {
+                // PiP 창에서 '음원만' 버튼 클릭 시: X 닫기 오감지를 막고 백그라운드 음원 재생을 그대로 유지
+                isSwitchingToAudioOnlyBg = true
+                isVideoPlaying = true
+                playerWebView.isInPipOrBackgroundMode = true
                 playerWebView.evaluateJavascript(
-                    "window.__youPlayerSeekBy && window.__youPlayerSeekBy(-10);",
+                    """
+                    (function() {
+                        window.__ypExplicitUserPause = false;
+                        if (window.__youPlayerSetPipMode) window.__youPlayerSetPipMode(false);
+                        if (window.__youPlayerSetBackgroundState) window.__youPlayerSetBackgroundState(true);
+                    })();
+                    """.trimIndent(),
                     null
                 )
-            }
-            PlaybackForegroundService.CMD_FORWARD_10 -> {
-                playerWebView.evaluateJavascript(
-                    "window.__youPlayerSeekBy && window.__youPlayerSeekBy(10);",
-                    null
-                )
+                syncForegroundPlaybackService()
+                scheduleBackgroundKeepAliveResumes()
+                moveTaskToBack(true)
             }
         }
     }
@@ -1520,6 +1976,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         syncCookiesImmediately()
+        browseWebView.evaluateJavascript(
+            "(function(){ var vs = document.querySelectorAll('video,audio'); for(var i=0;i<vs.length;i++){ vs[i].muted=true; if(!vs[i].paused) vs[i].pause(); } })();",
+            null
+        )
+        browseWebView.onPause()
         if (prefs.isBackgroundPlayEnabled || isInPictureInPictureMode) {
             playerWebView.isInPipOrBackgroundMode = true
             playerWebView.evaluateJavascript(
@@ -1537,6 +1998,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         syncCookiesImmediately()
+        browseWebView.onPause()
         if (prefs.isBackgroundPlayEnabled && playerLayerState != PlayerLayerState.HIDDEN) {
             playerWebView.isInPipOrBackgroundMode = true
             playerWebView.evaluateJavascript(
@@ -1554,14 +2016,35 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        cancelBackgroundKeepAliveResumes()
+        mainHandler.removeCallbacksAndMessages(pipExitCheckToken)
         browseWebView.onResume()
         playerWebView.onResume()
         if (!isInPictureInPictureMode) {
+            // PiP X 닫기 후 미디어 출력 카드로 재진입하거나 일반 복귀 시,
+            // PiP 고정 CSS 및 스와이프 다운 잠김이 남지 않도록 안전하게 복원
+            topControlBar.visibility = View.GONE
+            topDivider.visibility = View.GONE
+            bottomDivider.visibility = View.VISIBLE
+            bottomControlBar.visibility = View.VISIBLE
+
             playerWebView.isInPipOrBackgroundMode = false
+            playerWebView.requestFocus()
             playerWebView.evaluateJavascript(
-                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(false);",
+                """
+                (function() {
+                    if (window.__youPlayerSetBackgroundState) window.__youPlayerSetBackgroundState(false);
+                    if (window.__youPlayerSetPipMode) window.__youPlayerSetPipMode(false);
+                })();
+                """.trimIndent(),
                 null
             )
+
+            if (playerLayerState == PlayerLayerState.FULL_WATCH) {
+                expandPlayerToFullWatchMode()
+            } else if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
+                minimizePlayerToFloatingMiniMode()
+            }
         }
         refreshTopAndBottomStatusBadges()
     }
@@ -1576,6 +2059,19 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         stopForegroundPlaybackService()
+        appUpdateManager.cleanup()
+        try {
+            browseWebView.stopLoading()
+            browseWebView.removeAllViews()
+            browseWebView.destroy()
+        } catch (_: Exception) {
+        }
+        try {
+            playerWebView.stopLoading()
+            playerWebView.removeAllViews()
+            playerWebView.destroy()
+        } catch (_: Exception) {
+        }
         super.onDestroy()
     }
 
@@ -1585,6 +2081,16 @@ class MainActivity : AppCompatActivity() {
             if (watchUrl.isBlank()) return
             runOnUiThread {
                 openVideoInPlayerLayer(watchUrl)
+            }
+        }
+
+        @JavascriptInterface
+        fun onShortsEntered() {
+            // 쇼츠 시청 시작 시 2층 미니 플레이어 소리와 겹치지 않도록 자동 정지
+            runOnUiThread {
+                if (playerLayerState != PlayerLayerState.HIDDEN && isVideoPlaying) {
+                    closePlayerLayerCompletely()
+                }
             }
         }
     }
@@ -1602,19 +2108,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun onRequestReturnToWatch() {
-            runOnUiThread {
-                expandPlayerToFullWatchMode()
-            }
-        }
-
-        @JavascriptInterface
         fun onPlaybackStateChanged(
             title: String,
             channel: String,
             url: String,
             playing: Boolean,
-            watchPage: Boolean,
             currentTimeSec: Float
         ) {
             val urlChanged = url.contains("/watch") && url != currentWatchUrl
@@ -1624,25 +2122,17 @@ class MainActivity : AppCompatActivity() {
 
             if (title.isNotBlank() && title != "YouTube") {
                 currentVideoTitle = title
-                prefs.lastVideoTitle = title
             }
             if (channel.isNotBlank()) {
                 currentChannelName = channel
-                prefs.lastChannelName = channel
             }
             if (url.contains("/watch")) {
                 currentWatchUrl = url
-                prefs.lastWatchUrl = url
-                prefs.lastWatchPositionSec = currentTimeSec
             }
             isVideoPlaying = playing
 
             if (stateChanged) {
                 runOnUiThread {
-                    if (miniPlayerBar.visibility == View.VISIBLE) {
-                        tvMiniTitle.text = currentVideoTitle
-                        updateMiniPlayerPlayIcon()
-                    }
                     syncForegroundPlaybackService()
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                         try {

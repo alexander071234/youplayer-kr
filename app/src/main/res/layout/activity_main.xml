@@ -13,109 +13,24 @@
         android:background="#000000"
         android:orientation="vertical">
 
-        <!-- 상단 트루블랙 다크 미니멀 컨트롤 바 -->
+        <!-- 상단 바 제거됨 (유튜브 본 화면이 상단 끝까지 100% 꽉 차게 표시되며, 모든 설정은 하단 '플레이어 설정'에서 제어) -->
         <LinearLayout
             android:id="@+id/topControlBar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="#000000"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingEnd="10dp">
-
-            <!-- 브랜드 심볼 & 타이틀 -->
-            <LinearLayout
-                android:id="@+id/brandHeader"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <View
-                    android:layout_width="8dp"
-                    android:layout_height="8dp"
-                    android:background="#FF2442" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="7dp"
-                    android:letterSpacing="-0.02"
-                    android:text="YouPlayer"
-                    android:textColor="#F8FAFC"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- 중앙 여백 & 상태 배지 영역 -->
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:gravity="center_vertical|end"
-                android:orientation="horizontal">
-
-                <!-- 광고 0초 차단 상태 배지 -->
-                <TextView
-                    android:id="@+id/tvAdBlockBadge"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:background="@drawable/bg_chip_active"
-                    android:gravity="center"
-                    android:paddingStart="9dp"
-                    android:paddingEnd="9dp"
-                    android:text="광고차단 ON"
-                    android:textColor="#10B981"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <!-- 쇼츠 숨김 원터치 토글 칩 -->
-                <TextView
-                    android:id="@+id/btnQuickShortsToggle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_chip_active"
-                    android:gravity="center"
-                    android:paddingStart="9dp"
-                    android:paddingEnd="9dp"
-                    android:text="쇼츠숨김 ON"
-                    android:textColor="#10B981"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <!-- 우측 시스템 PiP 진입 버튼 -->
-            <ImageButton
-                android:id="@+id/btnTopPip"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="4dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="PiP 모드"
-                android:padding="6dp"
-                android:src="@drawable/ic_pip" />
-
-            <!-- 우측 설정 바텀시트 버튼 -->
-            <ImageButton
-                android:id="@+id/btnTopSettings"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="2dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="설정"
-                android:padding="6dp"
-                android:src="@drawable/ic_settings" />
+            android:layout_height="0dp"
+            android:visibility="gone">
+            <LinearLayout android:id="@+id/brandHeader" android:layout_width="0dp" android:layout_height="0dp" />
+            <TextView android:id="@+id/tvAdBlockBadge" android:layout_width="0dp" android:layout_height="0dp" />
+            <TextView android:id="@+id/btnQuickShortsToggle" android:layout_width="0dp" android:layout_height="0dp" />
+            <ImageButton android:id="@+id/btnTopPip" android:layout_width="0dp" android:layout_height="0dp" />
+            <ImageButton android:id="@+id/btnTopSettings" android:layout_width="0dp" android:layout_height="0dp" />
         </LinearLayout>
 
-        <!-- 상단 구분선 및 초슬림 로딩 프로그레스바 -->
         <View
             android:id="@+id/topDivider"
             android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="#181820" />
+            android:layout_height="0dp"
+            android:visibility="gone" />
 
         <ProgressBar
             android:id="@+id/webProgressBar"
@@ -160,7 +75,7 @@
                     android:layout_height="match_parent"
                     android:background="#000000" />
 
-                <!-- 미니 영상 팝업 상태일 때만 활성화되는 드래그 이동 & 원탭 확대 터치 오버레이 -->
+                <!-- 미니 영상 팝업 상태일 때만 활성화되는 드래그 이동 · 핀치 크기 조절 · 확대/닫기 오버레이 -->
                 <FrameLayout
                     android:id="@+id/miniVideoDragOverlay"
                     android:layout_width="match_parent"
@@ -168,119 +83,34 @@
                     android:background="@android:color/transparent"
                     android:visibility="gone">
 
-                    <!-- 좌측 상단 드래그/확대 안내 칩 -->
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="20dp"
+                    <!-- 좌측 상단: 누르면 원래 큰 화면으로 돌아가는 확대 버튼 -->
+                    <ImageButton
+                        android:id="@+id/btnMiniCardExpand"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
                         android:layout_gravity="top|start"
-                        android:layout_margin="6dp"
-                        android:background="#B3000000"
-                        android:gravity="center"
-                        android:paddingStart="6dp"
-                        android:paddingEnd="6dp"
-                        android:text="⤢ 탭:확대 · 드래그:이동"
-                        android:textColor="#10B981"
-                        android:textSize="9.5sp"
-                        android:textStyle="bold" />
+                        android:layout_margin="10dp"
+                        android:background="@drawable/bg_mini_close_circle"
+                        android:contentDescription="큰 화면으로 확대"
+                        android:padding="14dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_expand" />
 
-                    <!-- 우측 상단 미니 영상 즉시 닫기 버튼 -->
+                    <!-- 우측 상단: 미니 영상 즉시 닫기 버튼 -->
                     <ImageButton
                         android:id="@+id/btnMiniCardClose"
-                        android:layout_width="24dp"
-                        android:layout_height="24dp"
+                        android:layout_width="60dp"
+                        android:layout_height="60dp"
                         android:layout_gravity="top|end"
-                        android:layout_margin="5dp"
-                        android:background="#B3000000"
+                        android:layout_margin="10dp"
+                        android:background="@drawable/bg_mini_close_circle"
                         android:contentDescription="미니 영상 닫기"
-                        android:padding="4dp"
-                        android:src="@drawable/ic_close" />
+                        android:padding="14dp"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_close"
+                        android:tint="#FFFFFF" />
                 </FrameLayout>
             </com.youplayer.kr.ui.SwipeDownPlayerContainer>
-
-            <!-- 하단 플로팅 미니 컨트롤 바 (미니 영상 재생 중 제목 표시 및 빠른 재생/일시정지 제어) -->
-            <LinearLayout
-                android:id="@+id/miniPlayerBar"
-                android:layout_width="match_parent"
-                android:layout_height="54dp"
-                android:layout_gravity="bottom"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp"
-                android:layout_marginBottom="8dp"
-                android:background="@drawable/bg_mini_player"
-                android:elevation="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="12dp"
-                android:paddingEnd="8dp"
-                android:visibility="gone">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_headphones" />
-
-                <LinearLayout
-                    android:id="@+id/miniPlayerInfoArea"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="10dp"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/tvMiniTitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="미니 영상 재생 중"
-                        android:textColor="#F8FAFC"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/tvMiniSubtitle"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:ellipsize="end"
-                        android:maxLines="1"
-                        android:text="미니창 드래그 이동 가능 · 터치하여 전체 확대"
-                        android:textColor="#10B981"
-                        android:textSize="10sp" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/btnMiniReturnVideo"
-                    android:layout_width="wrap_content"
-                    android:layout_height="28dp"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/bg_chip_active"
-                    android:gravity="center"
-                    android:paddingStart="10dp"
-                    android:paddingEnd="10dp"
-                    android:text="영상 확대"
-                    android:textColor="#10B981"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-
-                <ImageButton
-                    android:id="@+id/btnMiniPlayPause"
-                    android:layout_width="34dp"
-                    android:layout_height="34dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="재생/일시정지"
-                    android:padding="6dp"
-                    android:src="@drawable/ic_pause" />
-
-                <ImageButton
-                    android:id="@+id/btnMiniClose"
-                    android:layout_width="32dp"
-                    android:layout_height="32dp"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="미니바 닫기"
-                    android:padding="6dp"
-                    android:src="@drawable/ic_close" />
-            </LinearLayout>
         </FrameLayout>
 
         <!-- 하단 구분선 -->
@@ -288,20 +118,20 @@
             android:id="@+id/bottomDivider"
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#181820" />
+            android:background="#1E293B" />
 
-        <!-- 하단 트루블랙 퀵 컨트롤 바 -->
+        <!-- 하단 트루블랙 퀵 컨트롤 바 (순서: 음악 모드 -> 백그라운드 ON -> 홈 -> 새로고침 -> 플레이어 설정) -->
         <LinearLayout
             android:id="@+id/bottomControlBar"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="#000000"
+            android:layout_height="50dp"
+            android:background="#09090B"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:weightSum="5">
 
             <LinearLayout
-                android:id="@+id/navBtnBack"
+                android:id="@+id/navBtnMusicMode"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
@@ -312,36 +142,14 @@
                 <ImageView
                     android:layout_width="18dp"
                     android:layout_height="18dp"
-                    android:src="@drawable/ic_back" />
+                    android:src="@drawable/ic_screen_off" />
 
                 <TextView
+                    android:id="@+id/tvNavMusicStatus"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="뒤로/축소"
-                    android:textColor="#94A3B8"
-                    android:textSize="10sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/navBtnHome"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:src="@drawable/ic_home" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="홈 피드"
+                    android:text="음악모드 OFF"
                     android:textColor="#94A3B8"
                     android:textSize="10sp" />
             </LinearLayout>
@@ -369,6 +177,29 @@
                     android:textColor="#10B981"
                     android:textSize="10sp"
                     android:textStyle="bold" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/navBtnHome"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:orientation="vertical">
+
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:src="@drawable/ic_home" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="홈"
+                    android:textColor="#94A3B8"
+                    android:textSize="10sp" />
             </LinearLayout>
 
             <LinearLayout
@@ -426,5 +257,91 @@
         android:layout_height="match_parent"
         android:background="#000000"
         android:visibility="gone" />
+
+    <!-- 화면 터치 잠금 오버레이 (잠금 시 모든 오터치를 막고, 좌/우 상하 스와이프로 밝기·음량 조절만 허용) -->
+    <FrameLayout
+        android:id="@+id/touchLockOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/transparent"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvLockGestureHud"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:background="#CC000000"
+            android:paddingStart="18dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="10dp"
+            android:text="🔒 터치 잠금 중 (좌: 밝기 · 우: 음량 스와이프)"
+            android:textColor="#F8FAFC"
+            android:textSize="13.5sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
+    </FrameLayout>
+
+    <!-- 영상 시청 중 좌측 상단에 표시되는 자물쇠(화면 터치 잠금) 플로팅 버튼 (우측 유튜브 설정 아이콘과 겹침 방지) -->
+    <ImageButton
+        android:id="@+id/btnTouchLock"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_gravity="top|start"
+        android:layout_marginTop="56dp"
+        android:layout_marginStart="10dp"
+        android:background="@drawable/bg_mini_close_circle"
+        android:contentDescription="화면 터치 잠금"
+        android:elevation="24dp"
+        android:padding="8dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_lock_open"
+        android:visibility="gone" />
+
+    <!-- OLED 화면만 끄기 (포켓 모드) 트루 블랙 오버레이 -->
+    <FrameLayout
+        android:id="@+id/pocketScreenOffOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:clickable="true"
+        android:elevation="30dp"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical">
+
+            <ImageView
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:alpha="0.35"
+                android:src="@drawable/ic_screen_off" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="화면만 끄기 작동 중"
+                android:textColor="#475569"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="화면을 두 번 빠르게 터치하면 켜집니다"
+                android:textColor="#334155"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </FrameLayout>
 
 </FrameLayout>

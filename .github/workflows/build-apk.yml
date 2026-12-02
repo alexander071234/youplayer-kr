@@ -27,27 +27,41 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Read version from build.gradle.kts
+        id: ver
+        run: |
+          VNAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -n 1)
+          VCODE=$(grep -oP 'versionCode\s*=\s*\K\d+' app/build.gradle.kts | head -n 1)
+          echo "version_name=$VNAME" >> $GITHUB_OUTPUT
+          echo "version_code=$VCODE" >> $GITHUB_OUTPUT
+          echo "tag_name=v$VNAME" >> $GITHUB_OUTPUT
+          echo "apk_name=YouPlayer-KR-v$VNAME.apk" >> $GITHUB_OUTPUT
+
       - name: Build APK
         run: |
           gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk YouPlayer-KR-v6.apk
-
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: YouPlayer-KR-v6-APK
-          path: YouPlayer-KR-v6.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "${{ steps.ver.outputs.apk_name }}"
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.6
-          name: "YouPlayer KR v6 (v1.0.6 - 미니화면 <-> 큰 화면 전환 시 비율 고착/깨짐 버그 완벽 해결)"
+          tag_name: ${{ steps.ver.outputs.tag_name }}
+          name: "YouPlayer KR ${{ steps.ver.outputs.tag_name }}"
           body: |
-            ### 📱 YouPlayer KR v6 (`YouPlayer-KR-v6.apk`) 패치 내역
-            - **스와이프 다운 미니화면 전환 후 다시 큰 화면으로 확대할 때 작은 화면 비율이 고착되던 버그 완벽 해결:**
-              - **원인:** 기존에는 미니화면 진입 시 WebView 컨테이너의 실제 `LayoutParams`를 `196dp × 110dp`로 줄이고 내부 CSS를 `100vw × 100vh`로 강제 변경하면서, 유튜브 모바일 웹(`m.youtube.com`)이 브라우저 창 크기가 `196×110`으로 줄어든 것으로 인식해 `<video>`와 페이지 레이아웃을 작은 화면 비율로 재계산·고착시키는 문제가 있었습니다.
-              - **해결 (무리사이즈 Zero-Reflow 클리핑 아키텍처):** 2계층 플레이어 WebView의 실제 해상도(`MATCH_PARENT × MATCH_PARENT`)와 비디오 원본 비율(`100vw × 56.25vw`)을 **단 1픽셀도 변경하지 않고**, 상단 16:9 비디오 영역만 하드웨어 `ViewOutlineProvider` 클리핑 + `pivot(0,0)` GPU Scale/Translation으로 연속 축소·확대하도록 개편했습니다. 이제 미니화면과 큰 화면을 몇 번을 오가도 화면 비율이나 레이아웃이 절대 깨지지 않습니다.
-          files: YouPlayer-KR-v6.apk
+            [versionCode:${{ steps.ver.outputs.version_code }}]
+            최신 YouPlayer KR (${{ steps.ver.outputs.tag_name }}) 릴리즈입니다.
+          files: ${{ steps.ver.outputs.apk_name }}
           prerelease: false
           make_latest: true
+
+      - name: Keep only the latest GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          LATEST_TAG="${{ steps.ver.outputs.tag_name }}"
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while read -r TAG; do
+            if [ -n "$TAG" ] && [ "$TAG" != "$LATEST_TAG" ]; then
+              echo "Deleting old release and tag: $TAG"
+              gh release delete "$TAG" --yes --cleanup-tag || true
+            fi
+          done
