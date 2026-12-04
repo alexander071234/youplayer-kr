@@ -37,7 +37,7 @@ import android.view.ViewOutlineProvider
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -131,6 +131,7 @@ class MainActivity : AppCompatActivity() {
     private var isTouchLocked: Boolean = false
     private var isPocketScreenOff: Boolean = false
     private var isSwitchingToAudioOnlyBg: Boolean = false
+    private var hasPrewarmedPlayerWebView: Boolean = false
     private var savedBrightnessBeforePocket: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 
     // 취침 예약 타이머 (Sleep Timer)
@@ -589,8 +590,8 @@ class MainActivity : AppCompatActivity() {
 
         val startP = fromProgress.coerceIn(0f, 0.99f)
         activeMorphAnimator = ValueAnimator.ofFloat(startP, 1.0f).apply {
-            duration = ((1.0f - startP) * 200L).toLong().coerceAtLeast(80L)
-            interpolator = DecelerateInterpolator()
+            duration = ((1.0f - startP) * 240L).toLong().coerceAtLeast(90L)
+            interpolator = PathInterpolator(0.16f, 1f, 0.3f, 1f)
             addUpdateListener { anim ->
                 applySwipeMorphTransform(anim.animatedValue as Float)
             }
@@ -614,8 +615,8 @@ class MainActivity : AppCompatActivity() {
 
         val startP = fromProgress.coerceIn(0.01f, 1.0f)
         activeMorphAnimator = ValueAnimator.ofFloat(startP, 0.0f).apply {
-            duration = (startP * 190L).toLong().coerceAtLeast(80L)
-            interpolator = DecelerateInterpolator()
+            duration = (startP * 220L).toLong().coerceAtLeast(90L)
+            interpolator = PathInterpolator(0.16f, 1f, 0.3f, 1f)
             addUpdateListener { anim ->
                 applySwipeMorphTransform(anim.animatedValue as Float)
             }
@@ -696,6 +697,14 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 injectScriptsToWebView(browseWebView, isBrowseLayer = true)
                 syncCookiesImmediately()
+                if (!hasPrewarmedPlayerWebView) {
+                    hasPrewarmedPlayerWebView = true
+                    mainHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed && playerLayerState == PlayerLayerState.HIDDEN && playerWebView.url.isNullOrBlank()) {
+                            playerWebView.loadUrl(YOUTUBE_MOBILE_HOME)
+                        }
+                    }, 1500L)
+                }
             }
         }
 
@@ -919,6 +928,7 @@ class MainActivity : AppCompatActivity() {
         miniVideoDragOverlay.visibility = View.GONE
 
         // 전체 시청 중에는 1층 탐색 뷰를 일시 정지해 CPU·버퍼링 대역폭을 2층 플레이어에 100% 집중!
+        browseWebView.evaluateJavascript("window.__ypBrowsePaused = true;", null)
         browseWebView.onPause()
 
         applySwipeMorphTransform(0f)
@@ -967,6 +977,7 @@ class MainActivity : AppCompatActivity() {
         applySwipeMorphTransform(1.0f)
 
         // 미니 화면으로 나올 때 1층 탐색 뷰를 즉시 재개해 스크롤·검색이 가능하도록 복원
+        browseWebView.evaluateJavascript("window.__ypBrowsePaused = false;", null)
         browseWebView.onResume()
 
         playerWebView.evaluateJavascript(
@@ -996,6 +1007,7 @@ class MainActivity : AppCompatActivity() {
         playerCardContainer.visibility = View.GONE
         resetMorphTransform()
         updateTouchLockButtonVisibility()
+        browseWebView.evaluateJavascript("window.__ypBrowsePaused = false;", null)
         browseWebView.onResume()
         playerWebView.evaluateJavascript(
             "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",

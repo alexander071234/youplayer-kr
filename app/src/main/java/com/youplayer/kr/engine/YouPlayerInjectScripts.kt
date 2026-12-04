@@ -136,8 +136,39 @@ object YouPlayerInjectScripts {
                 }, true);
 
                 var lastShortsNotifyPath = '';
+                function triggerFeedContinuationIfNeeded() {
+                    try {
+                        if (window.__ypBrowsePaused) return;
+                        var viewH = window.innerHeight || 800;
+                        var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+                        var curBottom = (window.scrollY || 0) + viewH;
+                        if (docH > 0 && (docH - curBottom < 2600 || docH < viewH * 2.5)) {
+                            var cont = document.querySelector('ytm-continuation-item-renderer, c3-next-continuation');
+                            if (cont) {
+                                var lastTs = parseInt(cont.getAttribute('data-yp-prefetch-ts') || '0', 10);
+                                if (Date.now() - lastTs > 1500) {
+                                    cont.setAttribute('data-yp-prefetch-ts', String(Date.now()));
+                                    if (typeof cont.onShow === 'function') cont.onShow();
+                                    var btn = cont.querySelector('button');
+                                    if (btn && btn.offsetParent !== null) btn.click();
+                                }
+                            }
+                        }
+                    } catch (e) {}
+                }
+
+                var scrollPrefetchTimer = null;
+                window.addEventListener('scroll', function() {
+                    if (window.__ypBrowsePaused || scrollPrefetchTimer) return;
+                    scrollPrefetchTimer = setTimeout(function() {
+                        scrollPrefetchTimer = null;
+                        triggerFeedContinuationIfNeeded();
+                    }, 150);
+                }, { passive: true });
+
                 window.__ypBrowseTick = function() {
                     try {
+                        if (window.__ypBrowsePaused) return;
                         var isOnShortsPage = (location.pathname.indexOf('/shorts') === 0);
                         if (isOnShortsPage) {
                             if (lastShortsNotifyPath !== location.pathname) {
@@ -164,11 +195,15 @@ object YouPlayerInjectScripts {
                             }
                         }
 
-                        // [탐색 속도 & 화질 업] 지연 로딩(lazy) 해제 + 저화질(mqdefault) -> 고화질(hqdefault) 업그레이드
+                        // [탐색 속도 & 메모리 균형] 화면 근처(~2.5화면) 썸네일만 eager 로딩 + hqdefault 승격
+                        var viewH = window.innerHeight || 800;
                         var feedImgs = document.querySelectorAll('ytm-thumbnail-cover img, img.yt-core-image, .video-thumbnail-img');
                         for (var k = 0; k < feedImgs.length; k++) {
                             var img = feedImgs[k];
-                            if (img.loading === 'lazy') img.loading = 'eager';
+                            var rect = img.getBoundingClientRect ? img.getBoundingClientRect() : null;
+                            if (rect && rect.top < viewH * 2.5 && rect.bottom > -viewH) {
+                                if (img.loading === 'lazy') img.loading = 'eager';
+                            }
                             if (img.decoding !== 'async') img.decoding = 'async';
                             var curSrc = img.getAttribute('src') || '';
                             if (curSrc.indexOf('i.ytimg.com/vi/') !== -1 && curSrc.indexOf('/mqdefault.') !== -1 && !img.getAttribute('data-yp-hq')) {
@@ -181,19 +216,7 @@ object YouPlayerInjectScripts {
                             }
                         }
 
-                        // [스크롤 로드 시간 단축] 바닥 1800px 전부터 다음 피드 묶음 미리 요청
-                        var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
-                        var curBottom = (window.scrollY || 0) + (window.innerHeight || 0);
-                        if (docH > 0 && (docH - curBottom < 1800 || docH < (window.innerHeight || 800) * 2.2)) {
-                            var cont = document.querySelector('ytm-continuation-item-renderer, c3-next-continuation');
-                            if (cont && !cont.getAttribute('data-yp-prefetched')) {
-                                cont.setAttribute('data-yp-prefetched', '1');
-                                try {
-                                    if (typeof cont.onShow === 'function') cont.onShow();
-                                    window.dispatchEvent(new Event('scroll'));
-                                } catch (e) {}
-                            }
-                        }
+                        triggerFeedContinuationIfNeeded();
                     } catch (e) {}
                 };
                 window.__ypBrowseTick();
