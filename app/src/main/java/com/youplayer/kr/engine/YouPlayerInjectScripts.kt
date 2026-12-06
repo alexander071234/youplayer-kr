@@ -25,7 +25,8 @@ object YouPlayerInjectScripts {
         hideEndScreenEnabled: Boolean = true,
         blockAutoCaptionsEnabled: Boolean = true,
         musicModeEnabled: Boolean = false,
-        hideCommunityPostsEnabled: Boolean = true
+        hideCommunityPostsEnabled: Boolean = true,
+        channelSearchEnabled: Boolean = true
     ): String {
         return """
         (function() {
@@ -39,7 +40,8 @@ object YouPlayerInjectScripts {
                 hideEndScreen: $hideEndScreenEnabled,
                 blockAutoCaptions: $blockAutoCaptionsEnabled,
                 musicMode: $musicModeEnabled,
-                hideCommunityPosts: $hideCommunityPostsEnabled
+                hideCommunityPosts: $hideCommunityPostsEnabled,
+                channelSearch: $channelSearchEnabled
             };
 
             if (window.__youPlayerInitialized) {
@@ -136,6 +138,94 @@ object YouPlayerInjectScripts {
                 }, true);
 
                 var lastShortsNotifyPath = '';
+                function getChannelBasePath(pathname) {
+                    if (!pathname) return null;
+                    var m = pathname.match(/^(\/@[^\/]+|\/channel\/[^\/]+|\/c\/[^\/]+|\/user\/[^\/]+)/);
+                    return m ? m[1] : null;
+                }
+
+                function openChannelSearchModal(basePath) {
+                    var existing = document.getElementById('yp-channel-search-modal');
+                    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+                    var overlay = document.createElement('div');
+                    overlay.id = 'yp-channel-search-modal';
+                    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.68);z-index:2147483647;display:flex;align-items:flex-start;justify-content:center;padding-top:84px;';
+
+                    var box = document.createElement('div');
+                    box.style.cssText = 'width:88%;max-width:380px;background:#14161B;border:1px solid #2D3340;border-radius:14px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,0.65);font-family:sans-serif;';
+
+                    var title = document.createElement('div');
+                    title.textContent = '🔍 채널 내 검색';
+                    title.style.cssText = 'color:#F8FAFC;font-size:15px;font-weight:700;margin-bottom:10px;';
+
+                    var input = document.createElement('input');
+                    input.type = 'search';
+                    input.placeholder = '이 채널에서 찾을 검색어 입력...';
+                    input.style.cssText = 'width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #334155;background:#0B0D11;color:#F8FAFC;font-size:14px;outline:none;';
+
+                    var btnRow = document.createElement('div');
+                    btnRow.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:12px;';
+
+                    var cancelBtn = document.createElement('button');
+                    cancelBtn.textContent = '취소';
+                    cancelBtn.style.cssText = 'padding:8px 14px;border-radius:8px;border:none;background:#222630;color:#CBD5E1;font-size:13px;font-weight:600;';
+
+                    var goBtn = document.createElement('button');
+                    goBtn.textContent = '검색';
+                    goBtn.style.cssText = 'padding:8px 16px;border-radius:8px;border:none;background:#10B981;color:#052E16;font-size:13px;font-weight:700;';
+
+                    function closeModal() {
+                        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+                    }
+                    function submitSearch() {
+                        var q = (input.value || '').trim();
+                        if (!q) return;
+                        closeModal();
+                        location.href = basePath + '/search?query=' + encodeURIComponent(q);
+                    }
+
+                    cancelBtn.onclick = closeModal;
+                    overlay.onclick = function(ev) { if (ev.target === overlay) closeModal(); };
+                    goBtn.onclick = submitSearch;
+                    input.onkeydown = function(ev) { if (ev.key === 'Enter') { ev.preventDefault(); submitSearch(); } };
+
+                    btnRow.appendChild(cancelBtn);
+                    btnRow.appendChild(goBtn);
+                    box.appendChild(title);
+                    box.appendChild(input);
+                    box.appendChild(btnRow);
+                    overlay.appendChild(box);
+                    (document.body || document.documentElement).appendChild(overlay);
+                    setTimeout(function() { try { input.focus(); } catch (e) {} }, 60);
+                }
+
+                function updateChannelSearchButton() {
+                    var btn = document.getElementById('yp-channel-search-btn');
+                    var enabled = !!(window.__ypConfig && window.__ypConfig.channelSearch);
+                    var basePath = getChannelBasePath(location.pathname);
+                    var shouldShow = enabled && !!basePath;
+
+                    if (!shouldShow) {
+                        if (btn) btn.style.display = 'none';
+                        return;
+                    }
+                    if (!btn) {
+                        btn = document.createElement('button');
+                        btn.id = 'yp-channel-search-btn';
+                        btn.textContent = '🔍 채널 내 검색';
+                        btn.style.cssText = 'position:fixed;right:14px;bottom:64px;z-index:2147483640;padding:9px 14px;border-radius:999px;border:1px solid #334155;background:rgba(15,23,42,0.92);color:#F8FAFC;font-size:12.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,0.5);';
+                        btn.onclick = function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            var curBase = getChannelBasePath(location.pathname);
+                            if (curBase) openChannelSearchModal(curBase);
+                        };
+                        (document.body || document.documentElement).appendChild(btn);
+                    }
+                    btn.style.display = 'block';
+                }
+
                 function triggerFeedContinuationIfNeeded() {
                     try {
                         if (window.__ypBrowsePaused) return;
@@ -169,6 +259,7 @@ object YouPlayerInjectScripts {
                 window.__ypBrowseTick = function() {
                     try {
                         if (window.__ypBrowsePaused) return;
+                        updateChannelSearchButton();
                         var isOnShortsPage = (location.pathname.indexOf('/shorts') === 0);
                         if (isOnShortsPage) {
                             if (lastShortsNotifyPath !== location.pathname) {
@@ -1067,6 +1158,7 @@ object YouPlayerInjectScripts {
                 window.__ypConfig.isBrowseLayer = wasBrowse;
                 ensureStyles();
                 applyShortsDomFilter();
+                if (wasBrowse && window.__ypBrowseTick) window.__ypBrowseTick();
             };
 
             // [핵심 수정 v21] loadVideoById()만 호출하면 영상 스트림만 바뀌고 아래 제목/댓글/재생목록 패널이

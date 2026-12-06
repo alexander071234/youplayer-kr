@@ -20,6 +20,10 @@ class PreferenceManager(context: Context) {
         get() = prefs.getBoolean(KEY_HIDE_COMMUNITY_POSTS, true)
         set(value) = prefs.edit().putBoolean(KEY_HIDE_COMMUNITY_POSTS, value).apply()
 
+    var isChannelSearchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CHANNEL_SEARCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_CHANNEL_SEARCH, value).apply()
+
     var isBackgroundPlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_BG_PLAY, true)
         set(value) = prefs.edit().putBoolean(KEY_BG_PLAY, value).apply()
@@ -83,6 +87,7 @@ class PreferenceManager(context: Context) {
         private const val KEY_AD_BLOCK = "ad_block_enabled"
         private const val KEY_HIDE_SHORTS = "hide_shorts_enabled"
         private const val KEY_HIDE_COMMUNITY_POSTS = "hide_community_posts_enabled"
+        private const val KEY_CHANNEL_SEARCH = "channel_search_enabled"
         private const val KEY_BG_PLAY = "bg_play_enabled"
         private const val KEY_AUTO_PIP = "auto_pip_enabled"
         private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"

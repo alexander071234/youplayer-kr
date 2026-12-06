@@ -1576,7 +1576,8 @@ class MainActivity : AppCompatActivity() {
             hideEndScreenEnabled = prefs.isHideEndScreenEnabled,
             blockAutoCaptionsEnabled = prefs.isBlockAutoCaptionsEnabled,
             musicModeEnabled = prefs.isMusicModeEnabled,
-            hideCommunityPostsEnabled = prefs.isHideCommunityPostsEnabled
+            hideCommunityPostsEnabled = prefs.isHideCommunityPostsEnabled,
+            channelSearchEnabled = prefs.isChannelSearchEnabled
         )
         wv.evaluateJavascript(script, null)
         if (!isBrowseLayer && wv.isInPipOrBackgroundMode) {
@@ -1604,7 +1605,8 @@ class MainActivity : AppCompatActivity() {
                     hideEndScreen: ${prefs.isHideEndScreenEnabled},
                     blockAutoCaptions: ${prefs.isBlockAutoCaptionsEnabled},
                     musicMode: ${prefs.isMusicModeEnabled},
-                    hideCommunityPosts: ${prefs.isHideCommunityPostsEnabled}
+                    hideCommunityPosts: ${prefs.isHideCommunityPostsEnabled},
+                    channelSearch: ${prefs.isChannelSearchEnabled}
                 });
             }
         """.trimIndent()
@@ -1706,6 +1708,7 @@ class MainActivity : AppCompatActivity() {
         val switchAdBlock = view.findViewById<SwitchCompat>(R.id.switchAdBlock)
         val switchHideShorts = view.findViewById<SwitchCompat>(R.id.switchHideShorts)
         val switchHideCommunityPosts = view.findViewById<SwitchCompat>(R.id.switchHideCommunityPosts)
+        val switchChannelSearch = view.findViewById<SwitchCompat>(R.id.switchChannelSearch)
         val switchBlockAutoCaptions = view.findViewById<SwitchCompat>(R.id.switchBlockAutoCaptions)
         val switchKeepMiniBarOnBack = view.findViewById<SwitchCompat>(R.id.switchKeepMiniBarOnBack)
         val switchAutoHighQuality = view.findViewById<SwitchCompat>(R.id.switchAutoHighQuality)
@@ -1748,6 +1751,7 @@ class MainActivity : AppCompatActivity() {
         switchAdBlock.isChecked = prefs.isAdBlockEnabled
         switchHideShorts.isChecked = prefs.isHideShortsEnabled
         switchHideCommunityPosts.isChecked = prefs.isHideCommunityPostsEnabled
+        switchChannelSearch.isChecked = prefs.isChannelSearchEnabled
         switchBlockAutoCaptions.isChecked = prefs.isBlockAutoCaptionsEnabled
         switchKeepMiniBarOnBack.isChecked = prefs.isKeepMiniBarOnBackEnabled
         switchAutoHighQuality.isChecked = prefs.isAutoHighQualityEnabled
@@ -1770,6 +1774,11 @@ class MainActivity : AppCompatActivity() {
 
         switchHideCommunityPosts.setOnCheckedChangeListener { _, isChecked ->
             prefs.isHideCommunityPostsEnabled = isChecked
+            applyLiveConfigToBothWebViews()
+        }
+
+        switchChannelSearch.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isChannelSearchEnabled = isChecked
             applyLiveConfigToBothWebViews()
         }
 
