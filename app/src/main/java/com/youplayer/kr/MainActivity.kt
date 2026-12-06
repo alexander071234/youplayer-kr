@@ -19,8 +19,6 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.Icon
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -124,8 +122,6 @@ class MainActivity : AppCompatActivity() {
     private var isVideoPlaying: Boolean = false
     private var currentPositionMs: Long = 0L
     private var currentDurationMs: Long = 0L
-    private var pausedByAudioFocusLoss: Boolean = false
-    private var audioFocusRequest: AudioFocusRequest? = null
     private var lastBackPressedTime: Long = 0L
 
     // 화면 터치 잠금 & OLED 화면만 끄기 오버레이
@@ -162,7 +158,6 @@ class MainActivity : AppCompatActivity() {
                     // 이어폰/블루투스 연결 해제 시 스피커로 소리 유출 방지: 즉시 일시정지
                     if (isVideoPlaying && playerLayerState != PlayerLayerState.HIDDEN) {
                         isVideoPlaying = false
-                        pausedByAudioFocusLoss = false
                         playerWebView.evaluateJavascript(
                             "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
                             null
@@ -1038,8 +1033,6 @@ class MainActivity : AppCompatActivity() {
             null
         )
         isVideoPlaying = false
-        pausedByAudioFocusLoss = false
-        abandonAudioFocus()
         stopForegroundPlaybackService()
         refreshAutoPipParams()
     }
@@ -1580,7 +1573,7 @@ class MainActivity : AppCompatActivity() {
         val delays = longArrayOf(80L, 250L, 550L, 1000L, 1800L, 2800L)
         for (d in delays) {
             mainHandler.postDelayed({
-                if (isVideoPlaying) {
+                if (prefs.isBackgroundPlayEnabled && playerLayerState != PlayerLayerState.HIDDEN) {
                     playerWebView.evaluateJavascript(
                         "window.__youPlayerForceResumeIfAllowed && window.__youPlayerForceResumeIfAllowed();",
                         null
@@ -2161,7 +2154,6 @@ class MainActivity : AppCompatActivity() {
         } catch (_: Exception) {
         }
         stopForegroundPlaybackService()
-        abandonAudioFocus()
         appUpdateManager.cleanup()
         try {
             browseWebView.stopLoading()
@@ -2219,7 +2211,6 @@ class MainActivity : AppCompatActivity() {
             currentTimeSec: Float,
             durationSec: Float
         ) {
-            val wasPlaying = isVideoPlaying
             val urlChanged = url.contains("/watch") && url != currentWatchUrl
             val newPosMs = (currentTimeSec * 1000f).toLong().coerceAtLeast(0L)
             val newDurMs = (durationSec * 1000f).toLong().coerceAtLeast(0L)
@@ -2240,11 +2231,6 @@ class MainActivity : AppCompatActivity() {
             currentDurationMs = newDurMs
             isVideoPlaying = playing
 
-            if (playing && !wasPlaying) {
-                pausedByAudioFocusLoss = false
-                requestAudioFocusIfNeeded()
-            }
-
             if (stateChanged || (playing && newDurMs > 0L)) {
                 runOnUiThread {
                     syncForegroundPlaybackService()
@@ -2253,80 +2239,6 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
-        }
-    }
-
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
-        when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                if (isVideoPlaying && playerLayerState != PlayerLayerState.HIDDEN) {
-                    pausedByAudioFocusLoss = true
-                    isVideoPlaying = false
-                    runOnUiThread {
-                        playerWebView.evaluateJavascript(
-                            "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
-                            null
-                        )
-                        syncForegroundPlaybackService()
-                        refreshAutoPipParams()
-                    }
-                }
-            }
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                if (pausedByAudioFocusLoss && playerLayerState != PlayerLayerState.HIDDEN) {
-                    pausedByAudioFocusLoss = false
-                    isVideoPlaying = true
-                    runOnUiThread {
-                        playerWebView.evaluateJavascript(
-                            """
-                            (function() {
-                                window.__ypExplicitUserPause = false;
-                                if (window.__youPlayerForceResumeIfAllowed) window.__youPlayerForceResumeIfAllowed();
-                            })();
-                            """.trimIndent(),
-                            null
-                        )
-                        syncForegroundPlaybackService()
-                        refreshAutoPipParams()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun requestAudioFocusIfNeeded() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (audioFocusRequest == null) {
-                audioFocusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build()
-                    )
-                    .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
-                    .build()
-            }
-            audioFocusRequest?.let { am.requestAudioFocus(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            am.requestAudioFocus(
-                audioFocusChangeListener,
-                AudioManager.STREAM_MUSIC,
-                AudioManager.AUDIOFOCUS_GAIN
-            )
-        }
-    }
-
-    private fun abandonAudioFocus() {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
-        } else {
-            @Suppress("DEPRECATION")
-            am.abandonAudioFocus(audioFocusChangeListener)
         }
     }
 

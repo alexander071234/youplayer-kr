@@ -460,13 +460,17 @@ object YouPlayerInjectScripts {
                     origWinAddEvent(blockedEvents[b], function(e) { e.stopImmediatePropagation(); }, true);
                 }
 
-                // 사용자의 화면 터치 시점 기록
-                window.addEventListener('pointerdown', function() {
-                    window.__ypLastUserTapTime = Date.now();
+                // 사용자의 플레이어 영역 터치 시점 기록 (전환/백그라운드 중이나 댓글/목록 스크롤 터치는 제외)
+                window.addEventListener('pointerdown', function(e) {
+                    if (window.__ypInBackground || Date.now() < window.__ypTransitioningModeUntil) return;
+                    var t = e && e.target;
+                    if (t && t.closest && t.closest('#movie_player, .html5-video-player, ytm-player, #player-control-overlay, .player-controls-content')) {
+                        window.__ypLastUserTapTime = Date.now();
+                    }
                 }, true);
 
                 // HTMLMediaElement.prototype.pause 후킹:
-                // - 일반 시청 화면에서 사용자가 직접 터치해 일시정지한 경우 window.__ypExplicitUserPause = true로 정확히 기록!
+                // - 일반 시청 화면에서 사용자가 직접 플레이어를 터치해 일시정지한 경우만 window.__ypExplicitUserPause = true로 기록!
                 // - 반대로 PiP 전환이나 화면 꺼짐, 미니 카드 축소 전환 때문에 시스템이 혼자 멈추려 할 때만 방어!
                 try {
                     var origPause = HTMLMediaElement.prototype.pause;
@@ -476,8 +480,15 @@ object YouPlayerInjectScripts {
                             return origPause.apply(this, arguments);
                         }
 
-                        // 사용자가 화면을 직접 터치(2.5초 이내)해서 일시정지 버튼을 누른 경우 -> 전환 타이머와 무관하게 즉시 명시적 일시정지로 기록!
-                        var userRecentlyTapped = (Date.now() - window.__ypLastUserTapTime) < 2500;
+                        var protectedMode = window.__ypInPipMode ||
+                                            window.__ypInMiniCardMode ||
+                                            window.__ypInBackground ||
+                                            (Date.now() < window.__ypTransitioningModeUntil);
+
+                        // 사용자가 플레이어 영역을 직접 터치한 직후(500ms 이내) 호출된 pause()만 명시적 일시정지로 기록
+                        var userRecentlyTapped = !window.__ypInBackground &&
+                                                 (Date.now() >= window.__ypTransitioningModeUntil) &&
+                                                 ((Date.now() - window.__ypLastUserTapTime) < 500);
                         if (userRecentlyTapped) {
                             window.__ypExplicitUserPause = true;
                             window.__ypTransitioningModeUntil = 0;
@@ -488,12 +499,7 @@ object YouPlayerInjectScripts {
                             return origPause.apply(this, arguments);
                         }
 
-                        var protectedMode = window.__ypInPipMode ||
-                                            window.__ypInMiniCardMode ||
-                                            window.__ypInBackground ||
-                                            (Date.now() < window.__ypTransitioningModeUntil);
-
-                        // 중요: PiP/미니/백그라운드 전환 중 사용자가 화면을 직접 터치하지 않았는데
+                        // 중요: PiP/미니/백그라운드 전환 중 사용자가 직접 일시정지하지 않았는데
                         // 시스템이 자동으로 호출하는 pause()만 방어 (일반 본 화면에서는 pause를 막지 않음)
                         if (protectedMode && !userRecentlyTapped) {
                             var self = this;
@@ -1101,7 +1107,7 @@ object YouPlayerInjectScripts {
 
                     updatePlayerLayoutClasses();
 
-                    var isPlaying = !!(video && !video.paused && !video.ended && video.readyState > 1);
+                    var isPlaying = !!(video && !video.paused && !video.ended);
 
                     // 영상이 실제로 정상 재생 중인데 재생/일시정지 위치에 무한 로딩 스피너가 겹쳐 남아있는 경우 즉시 정리
                     if (video && !video.paused && !video.ended && video.readyState >= 3) {
@@ -1248,9 +1254,6 @@ object YouPlayerInjectScripts {
             window.__youPlayerSetPipMode = function(enabled) {
                 var wasInPip = !!window.__ypInPipMode;
                 var v = document.querySelector('video');
-                if (enabled && v && v.paused) {
-                    window.__ypExplicitUserPause = true;
-                }
                 window.__ypInPipMode = !!enabled;
                 if (enabled) {
                     window.__ypTransitioningModeUntil = Date.now() + 1500;
@@ -1271,9 +1274,6 @@ object YouPlayerInjectScripts {
 
             window.__youPlayerSetBackgroundState = function(inBg) {
                 var v = document.querySelector('video');
-                if (inBg && v && v.paused) {
-                    window.__ypExplicitUserPause = true;
-                }
                 window.__ypInBackground = !!inBg;
                 // 중요: 백그라운드 진입(true)일 때만 보호 타이머를 걸고, 본 화면 복귀(false) 시에는 즉시 0으로 해제해야 일시정지 버튼이 안 막힘!
                 window.__ypTransitioningModeUntil = inBg ? (Date.now() + 1500) : 0;
