@@ -26,7 +26,8 @@ object YouPlayerInjectScripts {
         blockAutoCaptionsEnabled: Boolean = true,
         musicModeEnabled: Boolean = false,
         hideCommunityPostsEnabled: Boolean = true,
-        channelSearchEnabled: Boolean = true
+        channelSearchEnabled: Boolean = true,
+        loopSingleTrackEnabled: Boolean = false
     ): String {
         return """
         (function() {
@@ -41,7 +42,8 @@ object YouPlayerInjectScripts {
                 blockAutoCaptions: $blockAutoCaptionsEnabled,
                 musicMode: $musicModeEnabled,
                 hideCommunityPosts: $hideCommunityPostsEnabled,
-                channelSearch: $channelSearchEnabled
+                channelSearch: $channelSearchEnabled,
+                loopSingleTrack: $loopSingleTrackEnabled
             };
 
             if (window.__youPlayerInitialized) {
@@ -700,13 +702,14 @@ object YouPlayerInjectScripts {
                     window.__ypCaptionPrefWritten = false;
                 }
 
-                // 5) 화질 설정 & 음악 모드(저화질·저발열·저버퍼링)
+                // 5) 화질 설정 & 음악 모드/백그라운드 자동 144p 절전(저화질·저발열·저버퍼링)
                 var qVid = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
-                var qKey = qVid + '|' + (!!window.__ypConfig.musicMode) + '|' + (!!window.__ypConfig.autoHighQuality);
+                var isBgPowerSave = !!(window.__ypConfig.musicMode || (window.__ypConfig.bgPlay && (window.__ypInBackground || window.__ypInPipMode)));
+                var qKey = qVid + '|' + isBgPowerSave + '|' + (!!window.__ypConfig.autoHighQuality);
                 if (window.__ypAppliedQualityKey !== qKey) {
                     window.__ypAppliedQualityKey = qKey;
                     var qPlayer = document.querySelector('#movie_player');
-                    if (window.__ypConfig.musicMode) {
+                    if (isBgPowerSave) {
                         try {
                             if (qPlayer && typeof qPlayer.setPlaybackQualityRange === 'function') {
                                 qPlayer.setPlaybackQualityRange('tiny', 'small');
@@ -1060,12 +1063,19 @@ object YouPlayerInjectScripts {
 
                     // 중요: window.__ypExplicitUserPause가 false(즉 원래 재생 중이던 상태)일 때만 자동 재개!
                     // 영상을 멈춘 상태에서 PiP나 백그라운드로 들어간 경우에는 절대 마음대로 자동 재생하지 않음!
+                    if (video) {
+                        var wantLoop = !!(window.__ypConfig && window.__ypConfig.loopSingleTrack);
+                        if (video.loop !== wantLoop) {
+                            video.loop = wantLoop;
+                        }
+                    }
+
                     if (shouldKeepAlive && video && video.paused && !video.ended && !window.__ypExplicitUserPause && video.readyState >= 2) {
                         try { video.play(); } catch (e) {}
                     }
 
-                    // 백그라운드/음원만 모드에서 영상 종료 후 1.2초 이상 다음 곡 전환이 멈춰 있으면 자동 다음 곡 트리거
-                    if (shouldKeepAlive && video && video.ended && !window.__ypExplicitUserPause) {
+                    // 백그라운드/음원만 모드에서 영상 종료 후 1.2초 이상 다음 곡 전환이 멈춰 있으면 자동 다음 곡 트리거 (한 곡 반복 OFF일 때만)
+                    if (shouldKeepAlive && video && video.ended && !window.__ypExplicitUserPause && !(window.__ypConfig && window.__ypConfig.loopSingleTrack)) {
                         if (window.__ypEndedUrl !== location.href) {
                             window.__ypEndedUrl = location.href;
                             window.__ypEndedAt = Date.now();
@@ -1134,16 +1144,21 @@ object YouPlayerInjectScripts {
                     var rawTitle = titleEl ? (titleEl.textContent || '').trim() : '';
                     var rawChannel = channelEl ? (channelEl.textContent || '').trim() : '';
                     var curTime = (video && isFinite(video.currentTime)) ? video.currentTime : 0;
+                    var durTime = (video && isFinite(video.duration)) ? video.duration : 0;
 
                     var stateSig = rawTitle + '|' + rawChannel + '|' + location.href + '|' + isPlaying;
-                    if (window.__ypLastReportedSig !== stateSig && window.YouPlayerBridge && window.YouPlayerBridge.onPlaybackStateChanged) {
+                    var nowMs = Date.now();
+                    var posRefreshNeeded = isPlaying && (nowMs - (window.__ypLastPosReportMs || 0) >= 2000);
+                    if ((window.__ypLastReportedSig !== stateSig || posRefreshNeeded) && window.YouPlayerBridge && window.YouPlayerBridge.onPlaybackStateChanged) {
                         window.__ypLastReportedSig = stateSig;
+                        window.__ypLastPosReportMs = nowMs;
                         window.YouPlayerBridge.onPlaybackStateChanged(
                             rawTitle,
                             rawChannel,
                             location.href,
                             isPlaying,
-                            curTime
+                            curTime,
+                            durTime
                         );
                     }
                 } catch (e) {}
@@ -1455,6 +1470,13 @@ object YouPlayerInjectScripts {
                 var v = document.querySelector('video');
                 if (v && isFinite(v.currentTime)) {
                     v.currentTime = Math.max(0, v.currentTime + seconds);
+                }
+            };
+
+            window.__youPlayerSeekToMs = function(ms) {
+                var v = document.querySelector('video');
+                if (v && isFinite(ms)) {
+                    v.currentTime = Math.max(0, ms / 1000.0);
                 }
             };
 

@@ -46,6 +46,8 @@ class PlaybackForegroundService : Service() {
     private var currentVideoId: String = ""
     private var currentThumbnailBitmap: Bitmap? = null
     private var isPlaying: Boolean = true
+    private var currentPositionMs: Long = 0L
+    private var currentDurationMs: Long = 0L
 
     private val bgExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -63,6 +65,10 @@ class PlaybackForegroundService : Service() {
                 currentChannel = intent.getStringExtra(EXTRA_CHANNEL)?.takeIf { it.isNotBlank() } ?: currentChannel
                 val newUrl = intent.getStringExtra(EXTRA_VIDEO_URL) ?: currentVideoUrl
                 isPlaying = intent.getBooleanExtra(EXTRA_IS_PLAYING, true)
+                val posMs = intent.getLongExtra(EXTRA_POSITION_MS, -1L)
+                val durMs = intent.getLongExtra(EXTRA_DURATION_MS, -1L)
+                if (posMs >= 0L) currentPositionMs = posMs
+                if (durMs >= 0L) currentDurationMs = durMs
 
                 val newVideoId = extractYoutubeVideoId(newUrl)
                 val videoIdChanged = newVideoId.isNotBlank() && newVideoId != currentVideoId
@@ -119,6 +125,17 @@ class PlaybackForegroundService : Service() {
                 override fun onStop() {
                     sendCommandToActivity(CMD_PAUSE_ONLY)
                 }
+
+                override fun onSeekTo(pos: Long) {
+                    currentPositionMs = pos.coerceAtLeast(0L)
+                    updateMediaSessionState()
+                    val broadcast = Intent(BROADCAST_MEDIA_CONTROL).apply {
+                        setPackage(packageName)
+                        putExtra(EXTRA_COMMAND, CMD_SEEK_TO)
+                        putExtra(EXTRA_SEEK_POSITION_MS, currentPositionMs)
+                    }
+                    sendBroadcast(broadcast)
+                }
             })
             isActive = true
         }
@@ -139,15 +156,24 @@ class PlaybackForegroundService : Service() {
                         PlaybackStateCompat.ACTION_PLAY_PAUSE or
                         PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS or
                         PlaybackStateCompat.ACTION_SKIP_TO_NEXT or
+                        PlaybackStateCompat.ACTION_SEEK_TO or
                         PlaybackStateCompat.ACTION_STOP
             )
-            .setState(state, PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+            .setState(
+                state,
+                if (currentDurationMs > 0L) currentPositionMs else PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN,
+                if (isPlaying) 1.0f else 0f
+            )
             .build()
 
         val metadataBuilder = MediaMetadataCompat.Builder()
             .putString(MediaMetadataCompat.METADATA_KEY_TITLE, currentTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, currentChannel)
             .putString(MediaMetadataCompat.METADATA_KEY_ALBUM, "YouPlayer KR")
+
+        if (currentDurationMs > 0L) {
+            metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, currentDurationMs)
+        }
 
         currentThumbnailBitmap?.let { bmp ->
             metadataBuilder.putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, bmp)
@@ -353,6 +379,13 @@ class PlaybackForegroundService : Service() {
         }
     }
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        releaseLocks()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         releaseLocks()
         currentThumbnailBitmap = null
@@ -377,6 +410,9 @@ class PlaybackForegroundService : Service() {
         const val EXTRA_CHANNEL = "extra_channel"
         const val EXTRA_VIDEO_URL = "extra_video_url"
         const val EXTRA_IS_PLAYING = "extra_is_playing"
+        const val EXTRA_POSITION_MS = "extra_position_ms"
+        const val EXTRA_DURATION_MS = "extra_duration_ms"
+        const val EXTRA_SEEK_POSITION_MS = "extra_seek_position_ms"
 
         const val BROADCAST_MEDIA_CONTROL = "com.youplayer.kr.broadcast.MEDIA_CONTROL"
         const val EXTRA_COMMAND = "extra_command"
@@ -385,5 +421,6 @@ class PlaybackForegroundService : Service() {
         const val CMD_PREV_VIDEO = "cmd_prev_video"
         const val CMD_NEXT_VIDEO = "cmd_next_video"
         const val CMD_AUDIO_ONLY_BG = "cmd_audio_only_bg"
+        const val CMD_SEEK_TO = "cmd_seek_to"
     }
 }
