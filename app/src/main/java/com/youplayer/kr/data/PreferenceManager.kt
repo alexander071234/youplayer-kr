@@ -2,6 +2,7 @@ package com.youplayer.kr.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import java.util.UUID
 
 class PreferenceManager(context: Context) {
 
@@ -86,6 +87,38 @@ class PreferenceManager(context: Context) {
         return next
     }
 
+    var userNickname: String
+        get() = prefs.getString(KEY_USER_NICKNAME, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_USER_NICKNAME, value.trim()).apply()
+
+    var hasPromptedNickname: Boolean
+        get() = prefs.getBoolean(KEY_PROMPTED_NICKNAME, false)
+        set(value) = prefs.edit().putBoolean(KEY_PROMPTED_NICKNAME, value).apply()
+
+    val deviceUserId: String
+        get() {
+            val existing = prefs.getString(KEY_DEVICE_USER_ID, null)
+            if (!existing.isNullOrBlank()) return existing
+            val generated = "YP-" + UUID.randomUUID().toString().replace("-", "").take(6).uppercase()
+            prefs.edit().putString(KEY_DEVICE_USER_ID, generated).apply()
+            return generated
+        }
+
+    fun hasSeenSurpriseMessage(messageId: String): Boolean {
+        val raw = prefs.getString(KEY_SEEN_SURPRISE_IDS, "") ?: ""
+        return raw.split(",").any { it == messageId }
+    }
+
+    fun markSurpriseMessageSeen(messageId: String) {
+        val raw = prefs.getString(KEY_SEEN_SURPRISE_IDS, "") ?: ""
+        val ids = raw.split(",").filter { it.isNotBlank() }.toMutableList()
+        if (!ids.contains(messageId)) {
+            ids.add(messageId)
+            val trimmed = if (ids.size > 30) ids.takeLast(30) else ids
+            prefs.edit().putString(KEY_SEEN_SURPRISE_IDS, trimmed.joinToString(",")).apply()
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "youplayer_kr_prefs"
         private const val KEY_AD_BLOCK = "ad_block_enabled"
@@ -93,6 +126,10 @@ class PreferenceManager(context: Context) {
         private const val KEY_HIDE_COMMUNITY_POSTS = "hide_community_posts_enabled"
         private const val KEY_CHANNEL_SEARCH = "channel_search_enabled"
         private const val KEY_LOOP_SINGLE_TRACK = "loop_single_track_enabled"
+        private const val KEY_USER_NICKNAME = "user_nickname"
+        private const val KEY_PROMPTED_NICKNAME = "prompted_nickname"
+        private const val KEY_DEVICE_USER_ID = "device_user_id"
+        private const val KEY_SEEN_SURPRISE_IDS = "seen_surprise_message_ids"
         private const val KEY_BG_PLAY = "bg_play_enabled"
         private const val KEY_AUTO_PIP = "auto_pip_enabled"
         private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"

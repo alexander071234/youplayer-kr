@@ -46,6 +46,7 @@ class AppUpdateManager(
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var hasCheckedThisSession = false
+    private var hasCheckedSurpriseThisSession = false
     private var isChecking = false
     private var pendingRelease: ReleaseInfo? = null
     private var progressDialog: AlertDialog? = null
@@ -76,6 +77,65 @@ class AppUpdateManager(
         if (isChecking) return
         Toast.makeText(activity, "최신 버전을 확인하는 중...", Toast.LENGTH_SHORT).show()
         runUpdateCheck(manual = true)
+    }
+
+    fun checkSurpriseMessagesOnce(
+        nickname: String,
+        deviceId: String,
+        hasSeen: (String) -> Boolean,
+        markSeen: (String) -> Unit
+    ) {
+        if (hasCheckedSurpriseThisSession) return
+        hasCheckedSurpriseThisSession = true
+
+        executor.execute {
+            try {
+                val url = "$SURPRISE_MESSAGES_URL?t=${System.currentTimeMillis()}"
+                val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("User-Agent", "YouPlayerKR-Android")
+                }
+                val bodyText = try {
+                    if (conn.responseCode != HttpURLConnection.HTTP_OK) return@execute
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    conn.disconnect()
+                }
+                val root = JSONObject(bodyText)
+                val arr = root.optJSONArray("messages") ?: return@execute
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "").trim()
+                    val target = item.optString("target", "").trim()
+                    val title = item.optString("title", "💌 도착한 메시지").trim().ifBlank { "💌 도착한 메시지" }
+                    val msgBody = item.optString("body", "").trim()
+                    if (id.isBlank() || target.isBlank() || msgBody.isBlank()) continue
+                    if (hasSeen(id)) continue
+
+                    val matched = target.equals("all", ignoreCase = true) ||
+                            (nickname.isNotBlank() && target.equals(nickname, ignoreCase = true)) ||
+                            target.equals(deviceId, ignoreCase = true)
+                    if (matched) {
+                        mainHandler.post {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                markSeen(id)
+                                AlertDialog.Builder(activity)
+                                    .setTitle(title)
+                                    .setMessage(msgBody)
+                                    .setPositiveButton("확인", null)
+                                    .show()
+                            }
+                        }
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Surprise message check skipped: ${e.message}")
+            }
+        }
     }
 
     private fun runUpdateCheck(manual: Boolean) {
@@ -183,9 +243,10 @@ class AppUpdateManager(
     }
 
     private fun showUpdateDialog(release: ReleaseInfo) {
-        val notes = if (release.releaseNotes.isNotBlank()) {
-            val trimmed = release.releaseNotes.take(400)
-            if (release.releaseNotes.length > 400) "$trimmed..." else trimmed
+        val cleanedNotes = cleanReleaseNotes(release.releaseNotes)
+        val notes = if (cleanedNotes.isNotBlank()) {
+            val trimmed = cleanedNotes.take(450)
+            if (cleanedNotes.length > 450) "$trimmed..." else trimmed
         } else {
             "안정성 및 성능이 개선된 새 버전이 출시되었습니다."
         }
@@ -392,6 +453,15 @@ class AppUpdateManager(
         private const val FIXED_CACHE_APK_NAME = "YouPlayer-update.apk"
         private const val GITHUB_LATEST_RELEASE_URL =
             "https://api.github.com/repos/alexander071234/youplayer-kr/releases/latest"
+        private const val SURPRISE_MESSAGES_URL =
+            "https://raw.githubusercontent.com/alexander071234/youplayer-kr/main/messages.json"
+
+        internal fun cleanReleaseNotes(raw: String): String {
+            return raw.lines()
+                .filterNot { it.trim().matches(Regex("""^\[versionCode\s*[:=]\s*\d+]$""", RegexOption.IGNORE_CASE)) }
+                .joinToString("\n")
+                .trim()
+        }
 
         internal fun extractVersionCode(text: String): Long? {
             val match = Regex("""versionCode\s*[:=]\s*(\d+)""", RegexOption.IGNORE_CASE).find(text)

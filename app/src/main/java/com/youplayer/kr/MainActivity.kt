@@ -206,7 +206,17 @@ class MainActivity : AppCompatActivity() {
         setupSmartBackButtonHandler()
         registerMediaControlReceivers()
         requestNotificationPermissionIfNeeded()
+        val myDeviceId = prefs.deviceUserId
+        if (!prefs.hasPromptedNickname && prefs.userNickname.isBlank()) {
+            showNicknameInputDialog(isFirstTime = true)
+        }
         appUpdateManager.checkForUpdatesOnce()
+        appUpdateManager.checkSurpriseMessagesOnce(
+            nickname = prefs.userNickname,
+            deviceId = myDeviceId,
+            hasSeen = { prefs.hasSeenSurpriseMessage(it) },
+            markSeen = { prefs.markSurpriseMessageSeen(it) }
+        )
 
         browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
 
@@ -1676,6 +1686,42 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showNicknameInputDialog(isFirstTime: Boolean, onSaved: (() -> Unit)? = null) {
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (10 * density).toInt(), pad, (4 * density).toInt())
+        }
+        val infoText = TextView(this).apply {
+            text = "내 고유 ID: ${prefs.deviceUserId}\n(설정에서 언제든 확인·변경할 수 있습니다)"
+            textSize = 12f
+            setTextColor(Color.parseColor("#64748B"))
+            setPadding(0, 0, 0, (10 * density).toInt())
+        }
+        val input = android.widget.EditText(this).apply {
+            hint = "이름 또는 별명 입력 (예: 홍길동)"
+            setText(prefs.userNickname)
+            setSingleLine(true)
+        }
+        container.addView(infoText)
+        container.addView(input)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (isFirstTime) "환영합니다! 별명을 등록해 보세요" else "내 별명 설정")
+            .setView(container)
+            .setPositiveButton("저장") { _, _ ->
+                prefs.hasPromptedNickname = true
+                prefs.userNickname = input.text?.toString() ?: ""
+                onSaved?.invoke()
+                Toast.makeText(this, "저장되었습니다.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(if (isFirstTime) "나중에" else "취소") { _, _ ->
+                if (isFirstTime) prefs.hasPromptedNickname = true
+            }
+            .show()
+    }
+
     private fun startOrCancelSleepTimer(minutes: Int, statusTextView: TextView? = null) {
         sleepCountDownTimer?.cancel()
         sleepCountDownTimer = null
@@ -1723,6 +1769,27 @@ class MainActivity : AppCompatActivity() {
         val view = layoutInflater.inflate(R.layout.bottom_sheet_settings, null)
         dialog.setContentView(view)
         settingsDialog = dialog
+
+        val tvProfileSummary = view.findViewById<TextView>(R.id.tvProfileSummary)
+        val btnEditNickname = view.findViewById<Button>(R.id.btnEditNickname)
+        val btnCopyDeviceId = view.findViewById<Button>(R.id.btnCopyDeviceId)
+
+        fun refreshProfileSummary() {
+            val nick = prefs.userNickname.ifBlank { "미등록" }
+            tvProfileSummary.text = "별명: $nick · ID: ${prefs.deviceUserId}"
+        }
+        refreshProfileSummary()
+
+        btnEditNickname.setOnClickListener {
+            showNicknameInputDialog(isFirstTime = false) {
+                refreshProfileSummary()
+            }
+        }
+        btnCopyDeviceId.setOnClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("YouPlayer ID", prefs.deviceUserId))
+            Toast.makeText(this, "고유 ID(${prefs.deviceUserId})가 복사되었습니다.", Toast.LENGTH_SHORT).show()
+        }
 
         val tvSheetAdBlockStatus = view.findViewById<TextView>(R.id.tvSheetAdBlockStatus)
         val tvSheetAdBlockCount = view.findViewById<TextView>(R.id.tvSheetAdBlockCount)

@@ -3,6 +3,8 @@ name: Build & Release YouPlayer KR APK
 on:
   push:
     branches: [ main, master ]
+    paths-ignore:
+      - 'messages.json'
   workflow_dispatch:
 
 permissions:
@@ -42,14 +44,24 @@ jobs:
           gradle assembleRelease --no-daemon
           cp app/build/outputs/apk/release/app-release.apk "${{ steps.ver.outputs.apk_name }}"
 
+      - name: Build release notes
+        id: notes
+        run: |
+          echo "body<<EOF" >> $GITHUB_OUTPUT
+          echo "[versionCode:${{ steps.ver.outputs.version_code }}]" >> $GITHUB_OUTPUT
+          if [ -f RELEASE_NOTES.md ]; then
+            cat RELEASE_NOTES.md >> $GITHUB_OUTPUT
+          else
+            echo "최신 YouPlayer KR (${{ steps.ver.outputs.tag_name }}) 릴리즈입니다." >> $GITHUB_OUTPUT
+          fi
+          echo "EOF" >> $GITHUB_OUTPUT
+
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag_name }}
           name: "YouPlayer KR ${{ steps.ver.outputs.tag_name }}"
-          body: |
-            [versionCode:${{ steps.ver.outputs.version_code }}]
-            최신 YouPlayer KR (${{ steps.ver.outputs.tag_name }}) 릴리즈입니다.
+          body: ${{ steps.notes.outputs.body }}
           files: ${{ steps.ver.outputs.apk_name }}
           prerelease: false
           make_latest: true
