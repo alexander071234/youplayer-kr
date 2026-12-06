@@ -1007,6 +1007,7 @@ class MainActivity : AppCompatActivity() {
         playerCardContainer.visibility = View.GONE
         resetMorphTransform()
         updateTouchLockButtonVisibility()
+        resetWindowBrightnessToSystem()
         browseWebView.evaluateJavascript("window.__ypBrowsePaused = false;", null)
         browseWebView.onResume()
         playerWebView.evaluateJavascript(
@@ -1015,6 +1016,7 @@ class MainActivity : AppCompatActivity() {
         )
         isVideoPlaying = false
         stopForegroundPlaybackService()
+        refreshAutoPipParams()
     }
 
     /**
@@ -1098,7 +1100,18 @@ class MainActivity : AppCompatActivity() {
                     isSwiping = false
 
                     val curB = window.attributes.screenBrightness
-                    startBrightness = if (curB < 0f) 0.5f else curB
+                    startBrightness = if (curB >= 0f) {
+                        curB
+                    } else {
+                        try {
+                            android.provider.Settings.System.getInt(
+                                contentResolver,
+                                android.provider.Settings.System.SCREEN_BRIGHTNESS
+                            ) / 255f
+                        } catch (_: Exception) {
+                            0.5f
+                        }.coerceIn(0.02f, 1.0f)
+                    }
                     maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                     startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                     true
@@ -1164,9 +1177,27 @@ class MainActivity : AppCompatActivity() {
             touchLockOverlay.visibility = View.GONE
             tvLockGestureHud.visibility = View.GONE
             btnTouchLock.setImageResource(R.drawable.ic_lock_open)
+            resetWindowBrightnessToSystem()
             playerCardContainer.isSwipeDownEnabled =
                 (playerLayerState == PlayerLayerState.FULL_WATCH && customFullscreenView == null)
             Toast.makeText(this, "화면 터치 잠금이 해제되었습니다.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resetWindowBrightnessToSystem() {
+        val lp = window.attributes
+        if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = lp
+        }
+    }
+
+    private fun refreshAutoPipParams() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                setPictureInPictureParams(buildPipParams())
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -1491,6 +1522,7 @@ class MainActivity : AppCompatActivity() {
                         null
                     )
                     syncForegroundPlaybackService()
+                    refreshAutoPipParams()
                 } else if (!isInPictureInPictureMode && isAppVisible) {
                     // 확대 버튼으로 본 화면에 복귀한 경우: 백그라운드 플래그 해제 및 컨트롤 복구
                     playerWebView.isInPipOrBackgroundMode = false
@@ -1651,6 +1683,7 @@ class MainActivity : AppCompatActivity() {
                 )
                 isVideoPlaying = false
                 syncForegroundPlaybackService()
+                refreshAutoPipParams()
                 Toast.makeText(
                     this@MainActivity,
                     "취침 예약 타이머가 종료되어 재생을 멈추었습니다.",
