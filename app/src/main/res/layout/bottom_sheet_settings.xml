@@ -62,68 +62,6 @@
                 android:src="@drawable/ic_close" />
         </LinearLayout>
 
-        <!-- 내 프로필 (별명 & 고유 ID) 카드 -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:background="@drawable/bg_card_dark"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:padding="12dp">
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvProfileSummary"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="별명: 미등록 · ID: YP-000000"
-                    android:textColor="#F8FAFC"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="별명이나 고유 ID로 개발자 맞춤 메시지를 받을 수 있습니다"
-                    android:textColor="#94A3B8"
-                    android:textSize="10.5sp" />
-            </LinearLayout>
-
-            <Button
-                android:id="@+id/btnEditNickname"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:layout_marginEnd="6dp"
-                android:backgroundTint="#1E293B"
-                android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="별명"
-                android:textAllCaps="false"
-                android:textColor="#E2E8F0"
-                android:textSize="11.5sp" />
-
-            <Button
-                android:id="@+id/btnCopyDeviceId"
-                android:layout_width="wrap_content"
-                android:layout_height="34dp"
-                android:backgroundTint="#0F172A"
-                android:minWidth="0dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:text="ID 복사"
-                android:textAllCaps="false"
-                android:textColor="#38BDF8"
-                android:textSize="11.5sp" />
-        </LinearLayout>
-
         <!-- 실시간 보호 & 로그인 동기화 요약 카드 -->
         <LinearLayout
             android:layout_width="match_parent"

@@ -80,8 +80,6 @@ class AppUpdateManager(
     }
 
     fun checkSurpriseMessagesOnce(
-        nickname: String,
-        deviceId: String,
         hasSeen: (String) -> Boolean,
         markSeen: (String) -> Unit
     ) {
@@ -92,6 +90,7 @@ class AppUpdateManager(
             try {
                 val url = "$SURPRISE_MESSAGES_URL?t=${System.currentTimeMillis()}"
                 val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    useCaches = false
                     requestMethod = "GET"
                     connectTimeout = 5000
                     readTimeout = 5000
@@ -109,16 +108,13 @@ class AppUpdateManager(
                 for (i in 0 until arr.length()) {
                     val item = arr.optJSONObject(i) ?: continue
                     val id = item.optString("id", "").trim()
-                    val target = item.optString("target", "").trim()
-                    val title = item.optString("title", "💌 도착한 메시지").trim().ifBlank { "💌 도착한 메시지" }
+                    val target = item.optString("target", "all").trim()
+                    val title = item.optString("title", "💌 안내 메시지").trim().ifBlank { "💌 안내 메시지" }
                     val msgBody = item.optString("body", "").trim()
-                    if (id.isBlank() || target.isBlank() || msgBody.isBlank()) continue
+                    if (id.isBlank() || msgBody.isBlank()) continue
                     if (hasSeen(id)) continue
 
-                    val matched = target.equals("all", ignoreCase = true) ||
-                            (nickname.isNotBlank() && target.equals(nickname, ignoreCase = true)) ||
-                            target.equals(deviceId, ignoreCase = true)
-                    if (matched) {
+                    if (target.equals("all", ignoreCase = true)) {
                         mainHandler.post {
                             if (!activity.isFinishing && !activity.isDestroyed) {
                                 markSeen(id)
@@ -181,9 +177,11 @@ class AppUpdateManager(
 
     private fun fetchLatestRelease(): ReleaseInfo? {
         val conn = (URL(GITHUB_LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
+            useCaches = false
             requestMethod = "GET"
             connectTimeout = 6000
             readTimeout = 6000
+            setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "YouPlayerKR-Android")
         }
