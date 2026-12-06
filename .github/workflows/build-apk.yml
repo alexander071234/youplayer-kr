@@ -39,8 +39,8 @@ jobs:
 
       - name: Build APK
         run: |
-          gradle assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "${{ steps.ver.outputs.apk_name }}"
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "${{ steps.ver.outputs.apk_name }}"
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
