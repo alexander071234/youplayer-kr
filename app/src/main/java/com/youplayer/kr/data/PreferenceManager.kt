@@ -80,6 +80,10 @@ class PreferenceManager(context: Context) {
         get() = prefs.getFloat(KEY_LAST_WATCH_POS, 0f)
         set(value) = prefs.edit().putFloat(KEY_LAST_WATCH_POS, value).apply()
 
+    var lastNotifiedUpdateVersion: String
+        get() = prefs.getString(KEY_LAST_NOTIFIED_UPDATE_VER, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_LAST_NOTIFIED_UPDATE_VER, value).apply()
+
     fun incrementBlockedAds(): Int {
         val next = blockedAdsCount + 1
         blockedAdsCount = next
@@ -122,5 +126,6 @@ class PreferenceManager(context: Context) {
         private const val KEY_LAST_VIDEO_TITLE = "last_video_title"
         private const val KEY_LAST_CHANNEL_NAME = "last_channel_name"
         private const val KEY_LAST_WATCH_POS = "last_watch_pos_sec"
+        private const val KEY_LAST_NOTIFIED_UPDATE_VER = "last_notified_update_ver"
     }
 }

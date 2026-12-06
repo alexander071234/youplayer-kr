@@ -201,7 +201,12 @@ class MainActivity : AppCompatActivity() {
         setupSmartBackButtonHandler()
         registerMediaControlReceivers()
         requestNotificationPermissionIfNeeded()
-        appUpdateManager.checkForUpdatesOnce()
+        com.youplayer.kr.update.UpdateCheckJobService.schedulePeriodicCheck(this)
+        if (intent?.getBooleanExtra(AppUpdateManager.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
+            appUpdateManager.checkForUpdatesManually()
+        } else {
+            appUpdateManager.checkForUpdatesOnce()
+        }
         appUpdateManager.checkSurpriseMessagesOnce(
             hasSeen = { prefs.hasSeenSurpriseMessage(it) },
             markSeen = { prefs.markSurpriseMessageSeen(it) }
@@ -221,6 +226,9 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(AppUpdateManager.EXTRA_OPEN_UPDATE_CHECK, false)) {
+            appUpdateManager.checkForUpdatesManually()
+        }
         extractSharedYoutubeUrl(intent)?.let { sharedUrl ->
             if (sharedUrl.contains("/watch") || sharedUrl.contains("youtu.be")) {
                 openVideoInPlayerLayer(sharedUrl)
@@ -2142,6 +2150,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         refreshTopAndBottomStatusBadges()
+        appUpdateManager.checkForUpdatesOnce()
     }
 
     override fun onDestroy() {

@@ -51,6 +51,12 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
+        <!-- 백그라운드 주기적 앱 업데이트 확인 및 알림 JobService -->
+        <service
+            android:name=".update.UpdateCheckJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Android 7.0+ 인앱 업데이트 APK 설치용 FileProvider -->
         <provider
             android:name="androidx.core.content.FileProvider"

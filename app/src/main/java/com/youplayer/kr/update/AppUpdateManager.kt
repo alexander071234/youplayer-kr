@@ -1,10 +1,17 @@
 package com.youplayer.kr.update
 
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -16,7 +23,12 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import com.youplayer.kr.MainActivity
+import com.youplayer.kr.R
+import com.youplayer.kr.data.PreferenceManager
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -45,7 +57,8 @@ class AppUpdateManager(
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    private var hasCheckedThisSession = false
+    private var lastAutoCheckElapsedMs = 0L
+    private var dismissedVersionThisSession: String? = null
     private var hasCheckedSurpriseThisSession = false
     private var isChecking = false
     private var pendingRelease: ReleaseInfo? = null
@@ -68,8 +81,12 @@ class AppUpdateManager(
         }
 
     fun checkForUpdatesOnce() {
-        if (hasCheckedThisSession) return
-        hasCheckedThisSession = true
+        if (isChecking) return
+        val now = SystemClock.elapsedRealtime()
+        if (lastAutoCheckElapsedMs != 0L && (now - lastAutoCheckElapsedMs) < AUTO_CHECK_INTERVAL_MS) {
+            return
+        }
+        lastAutoCheckElapsedMs = now
         runUpdateCheck(manual = false)
     }
 
@@ -139,14 +156,18 @@ class AppUpdateManager(
         executor.execute {
             try {
                 val release = fetchLatestRelease()
-                if (release != null && isNewerThanCurrent(release)) {
+                if (release != null && isNewerThanCurrent(activity, release)) {
+                    showUpdateAvailableNotification(activity, release)
                     mainHandler.post {
                         isChecking = false
                         if (!activity.isFinishing && !activity.isDestroyed) {
-                            showUpdateDialog(release)
+                            if (manual || dismissedVersionThisSession != release.versionName) {
+                                showUpdateDialog(release)
+                            }
                         }
                     }
                 } else {
+                    cancelUpdateNotification(activity)
                     mainHandler.post {
                         isChecking = false
                         if (manual && !activity.isFinishing && !activity.isDestroyed) {
@@ -175,71 +196,6 @@ class AppUpdateManager(
         }
     }
 
-    private fun fetchLatestRelease(): ReleaseInfo? {
-        val conn = (URL(GITHUB_LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
-            useCaches = false
-            requestMethod = "GET"
-            connectTimeout = 6000
-            readTimeout = 6000
-            setRequestProperty("Cache-Control", "no-cache")
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "YouPlayerKR-Android")
-        }
-        return try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                Log.d(TAG, "GitHub release check HTTP ${conn.responseCode}")
-                null
-            } else {
-                val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(bodyText)
-                val tagName = json.optString("tag_name", "").trim()
-                val releaseBody = json.optString("body", "").trim()
-                val assets = json.optJSONArray("assets") ?: return null
-
-                var apkUrl = ""
-                var apkName = ""
-                for (i in 0 until assets.length()) {
-                    val asset = assets.optJSONObject(i) ?: continue
-                    val name = asset.optString("name", "")
-                    if (name.endsWith(".apk", ignoreCase = true)) {
-                        apkUrl = asset.optString("browser_download_url", "")
-                        apkName = name
-                        break
-                    }
-                }
-                if (apkUrl.isBlank()) return null
-
-                val parsedCode = extractVersionCode(releaseBody) ?: extractVersionCode(tagName)
-                ReleaseInfo(
-                    versionName = tagName.removePrefix("v").removePrefix("V").ifBlank { apkName },
-                    versionCode = parsedCode,
-                    releaseNotes = releaseBody,
-                    apkUrl = apkUrl,
-                    apkFileName = apkName.ifBlank { FIXED_CACHE_APK_NAME }
-                )
-            }
-        } finally {
-            conn.disconnect()
-        }
-    }
-
-    private fun isNewerThanCurrent(release: ReleaseInfo): Boolean {
-        val pkgInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
-        val currentCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pkgInfo.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            pkgInfo.versionCode.toLong()
-        }
-
-        release.versionCode?.let { remoteCode ->
-            return remoteCode > currentCode
-        }
-
-        val currentName = pkgInfo.versionName ?: "0.0.0"
-        return compareSemVer(release.versionName, currentName) > 0
-    }
-
     private fun showUpdateDialog(release: ReleaseInfo) {
         val cleanedNotes = cleanReleaseNotes(release.releaseNotes)
         val notes = if (cleanedNotes.isNotBlank()) {
@@ -253,9 +209,12 @@ class AppUpdateManager(
             .setTitle("새 버전 업데이트 (v${release.versionName})")
             .setMessage(notes)
             .setPositiveButton("지금 업데이트") { _, _ ->
+                cancelUpdateNotification(activity)
                 startUpdateFlow(release)
             }
-            .setNegativeButton("나중에", null)
+            .setNegativeButton("나중에") { _, _ ->
+                dismissedVersionThisSession = release.versionName
+            }
             .show()
     }
 
@@ -449,10 +408,130 @@ class AppUpdateManager(
     companion object {
         private const val TAG = "AppUpdateManager"
         private const val FIXED_CACHE_APK_NAME = "YouPlayer-update.apk"
+        private const val AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000L
+        private const val UPDATE_CHANNEL_ID = "youplayer_kr_update_channel"
+        private const val UPDATE_NOTIFICATION_ID = 2027
+        const val EXTRA_OPEN_UPDATE_CHECK = "extra_open_update_check"
         private const val GITHUB_LATEST_RELEASE_URL =
             "https://api.github.com/repos/alexander071234/youplayer-kr/releases/latest"
         private const val SURPRISE_MESSAGES_URL =
             "https://raw.githubusercontent.com/alexander071234/youplayer-kr/main/messages.json"
+
+        fun fetchLatestRelease(): ReleaseInfo? {
+            val conn = (URL(GITHUB_LATEST_RELEASE_URL).openConnection() as HttpURLConnection).apply {
+                useCaches = false
+                requestMethod = "GET"
+                connectTimeout = 6000
+                readTimeout = 6000
+                setRequestProperty("Cache-Control", "no-cache")
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "YouPlayerKR-Android")
+            }
+            return try {
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                    Log.d(TAG, "GitHub release check HTTP ${conn.responseCode}")
+                    null
+                } else {
+                    val bodyText = conn.inputStream.bufferedReader().use { it.readText() }
+                    val json = JSONObject(bodyText)
+                    val tagName = json.optString("tag_name", "").trim()
+                    val releaseBody = json.optString("body", "").trim()
+                    val assets = json.optJSONArray("assets") ?: return null
+
+                    var apkUrl = ""
+                    var apkName = ""
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        val name = asset.optString("name", "")
+                        if (name.endsWith(".apk", ignoreCase = true)) {
+                            apkUrl = asset.optString("browser_download_url", "")
+                            apkName = name
+                            break
+                        }
+                    }
+                    if (apkUrl.isBlank()) return null
+
+                    val parsedCode = extractVersionCode(releaseBody) ?: extractVersionCode(tagName)
+                    ReleaseInfo(
+                        versionName = tagName.removePrefix("v").removePrefix("V").ifBlank { apkName },
+                        versionCode = parsedCode,
+                        releaseNotes = releaseBody,
+                        apkUrl = apkUrl,
+                        apkFileName = apkName.ifBlank { FIXED_CACHE_APK_NAME }
+                    )
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+
+        fun isNewerThanCurrent(context: Context, release: ReleaseInfo): Boolean {
+            val pkgInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            val currentCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pkgInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                pkgInfo.versionCode.toLong()
+            }
+
+            release.versionCode?.let { remoteCode ->
+                return remoteCode > currentCode
+            }
+
+            val currentName = pkgInfo.versionName ?: "0.0.0"
+            return compareSemVer(release.versionName, currentName) > 0
+        }
+
+        fun showUpdateAvailableNotification(context: Context, release: ReleaseInfo) {
+            val prefs = PreferenceManager(context)
+            if (prefs.lastNotifiedUpdateVersion == release.versionName) return
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val channel = NotificationChannel(
+                    UPDATE_CHANNEL_ID,
+                    "앱 업데이트 알림",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "YouPlayer KR 새 버전 출시 알림"
+                }
+                nm.createNotificationChannel(channel)
+            }
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_OPEN_UPDATE_CHECK, true)
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                UPDATE_NOTIFICATION_ID,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_headphones)
+                .setContentTitle("YouPlayer KR 새 업데이트 (v${release.versionName})")
+                .setContentText("눌러서 최신 버전으로 바로 업데이트하세요.")
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            nm.notify(UPDATE_NOTIFICATION_ID, notification)
+            prefs.lastNotifiedUpdateVersion = release.versionName
+        }
+
+        fun cancelUpdateNotification(context: Context) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(UPDATE_NOTIFICATION_ID)
+        }
 
         internal fun cleanReleaseNotes(raw: String): String {
             return raw.lines()
