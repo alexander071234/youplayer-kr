@@ -773,8 +773,8 @@ class MainActivity : AppCompatActivity() {
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (!url.isNullOrBlank()) {
-                    if (!url.contains("/watch") && (url.contains("/results") || isCurrentlyOnHomeFeed(url))) {
-                        if (url.contains("/results")) {
+                    if (!url.contains("/watch") && (url.contains("/results") || isCurrentlyOnHomeFeed(url) || isChannelOrProfileUrl(url))) {
+                        if (url.contains("/results") || isChannelOrProfileUrl(url)) {
                             browseWebView.loadUrl(url)
                         }
                         if (playerLayerState == PlayerLayerState.FULL_WATCH && currentWatchUrl.isNotBlank()) {
@@ -894,7 +894,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             watchUrl
         }
-        val isSameVideoAlreadyLoaded = (normalizedUrl == currentWatchUrl) && (playerLayerState != PlayerLayerState.HIDDEN)
+        val isSameVideoAlreadyLoaded = (normalizedUrl == currentWatchUrl) &&
+                (playerLayerState != PlayerLayerState.HIDDEN) &&
+                (playerWebView.url?.contains("/watch") == true)
 
         currentWatchUrl = normalizedUrl
         prefs.lastWatchUrl = normalizedUrl
@@ -1253,6 +1255,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 if (playerLayerState == PlayerLayerState.FULL_WATCH) {
+                    val currentPlayerUrl = playerWebView.url ?: ""
+                    if (currentPlayerUrl.isNotBlank() && !currentPlayerUrl.contains("/watch") && playerWebView.canGoBack()) {
+                        playerWebView.goBack()
+                        return
+                    }
                     animateMinimizeToFloatingMiniMode(fromProgress = 0f)
                     val browseUrl = browseWebView.url ?: YOUTUBE_MOBILE_HOME
                     if (!isCurrentlyOnHomeFeed(browseUrl)) {
@@ -1290,6 +1297,18 @@ class MainActivity : AppCompatActivity() {
     private fun isCurrentlyOnHomeFeed(url: String): Boolean {
         val clean = url.substringBefore("?").substringBefore("#").trimEnd('/')
         return clean == "https://m.youtube.com" || clean == "https://www.youtube.com" || clean.isEmpty()
+    }
+
+    private fun isChannelOrProfileUrl(url: String): Boolean {
+        val path = try {
+            android.net.Uri.parse(url).path.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return path.startsWith("/@") ||
+                path.startsWith("/channel/") ||
+                path.startsWith("/c/") ||
+                path.startsWith("/user/")
     }
 
     fun exitCustomFullscreen() {
