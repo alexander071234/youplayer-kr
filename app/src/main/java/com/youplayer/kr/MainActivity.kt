@@ -167,19 +167,22 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 Intent.ACTION_SCREEN_OFF -> {
-                    if (prefs.isBackgroundPlayEnabled && playerLayerState != PlayerLayerState.HIDDEN) {
-                        playerWebView.isInPipOrBackgroundMode = true
-                        playerWebView.evaluateJavascript(
-                            "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
-                            null
-                        )
-                        if (isVideoPlaying) {
-                            scheduleBackgroundKeepAliveResumes()
+                    if (playerLayerState != PlayerLayerState.HIDDEN) {
+                        if (shouldAllowBackgroundPlayNow()) {
+                            enterBackgroundPlaybackFromLifecycle()
+                        } else if (customFullscreenView != null && isVideoPlaying) {
+                            isVideoPlaying = false
+                            playerWebView.evaluateJavascript(
+                                "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
+                                null
+                            )
+                            syncForegroundPlaybackService()
+                            refreshAutoPipParams()
                         }
                     }
                 }
                 Intent.ACTION_SCREEN_ON -> {
-                    if (prefs.isBackgroundPlayEnabled && !isInPictureInPictureMode && playerLayerState != PlayerLayerState.HIDDEN && isVideoPlaying) {
+                    if (shouldAllowBackgroundPlayNow() && !isInPictureInPictureMode && playerLayerState != PlayerLayerState.HIDDEN && isVideoPlaying) {
                         scheduleBackgroundKeepAliveResumes()
                     }
                 }
@@ -1762,6 +1765,7 @@ class MainActivity : AppCompatActivity() {
         val switchAutoHighQuality = view.findViewById<SwitchCompat>(R.id.switchAutoHighQuality)
         val switchLongPress2x = view.findViewById<SwitchCompat>(R.id.switchLongPress2x)
         val switchBackgroundPlay = view.findViewById<SwitchCompat>(R.id.switchBackgroundPlay)
+        val switchFullscreenBackgroundPlay = view.findViewById<SwitchCompat>(R.id.switchFullscreenBackgroundPlay)
         val switchAutoPip = view.findViewById<SwitchCompat>(R.id.switchAutoPip)
 
         fun updateSheetSummary() {
@@ -1806,6 +1810,7 @@ class MainActivity : AppCompatActivity() {
         switchAutoHighQuality.isChecked = prefs.isAutoHighQualityEnabled
         switchLongPress2x.isChecked = prefs.isLongPress2xEnabled
         switchBackgroundPlay.isChecked = prefs.isBackgroundPlayEnabled
+        switchFullscreenBackgroundPlay.isChecked = prefs.isFullscreenBackgroundPlayEnabled
         switchAutoPip.isChecked = prefs.isAutoPipEnabled
 
         switchAdBlock.setOnCheckedChangeListener { _, isChecked ->
@@ -1865,6 +1870,10 @@ class MainActivity : AppCompatActivity() {
             applyLiveConfigToBothWebViews()
             refreshTopAndBottomStatusBadges()
             syncForegroundPlaybackService()
+        }
+
+        switchFullscreenBackgroundPlay.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isFullscreenBackgroundPlayEnabled = isChecked
         }
 
         switchAutoPip.setOnCheckedChangeListener { _, isChecked ->
@@ -2096,6 +2105,34 @@ class MainActivity : AppCompatActivity() {
         ).toInt()
     }
 
+    private fun shouldAllowBackgroundPlayNow(): Boolean {
+        if (isInPictureInPictureMode) return true
+        if (!prefs.isBackgroundPlayEnabled) return false
+        if (customFullscreenView != null && !prefs.isFullscreenBackgroundPlayEnabled) return false
+        return true
+    }
+
+    private fun enterBackgroundPlaybackFromLifecycle() {
+        playerWebView.isInPipOrBackgroundMode = true
+        playerWebView.evaluateJavascript(
+            """
+            (function() {
+                window.__ypTransitioningModeUntil = Date.now() + 2500;
+                if (window.__youPlayerSetBackgroundState) window.__youPlayerSetBackgroundState(true);
+            })();
+            """.trimIndent(),
+            null
+        )
+        // 전체화면(customFullscreenView)의 SurfaceView는 화면 꺼짐 시 파괴되며 재생을 멈추므로,
+        // 전체화면 백그라운드 재생 허용 시 인라인 WebView로 전환해 끊김 없이 소리를 유지합니다.
+        if (customFullscreenView != null && !isInPictureInPictureMode && prefs.isFullscreenBackgroundPlayEnabled) {
+            exitCustomFullscreen()
+        }
+        if (isVideoPlaying) {
+            scheduleBackgroundKeepAliveResumes()
+        }
+    }
+
     override fun onPause() {
         syncCookiesImmediately()
         browseWebView.evaluateJavascript(
@@ -2103,16 +2140,10 @@ class MainActivity : AppCompatActivity() {
             null
         )
         browseWebView.onPause()
-        if (prefs.isBackgroundPlayEnabled || isInPictureInPictureMode) {
-            playerWebView.isInPipOrBackgroundMode = true
-            playerWebView.evaluateJavascript(
-                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
-                null
-            )
-            if (isVideoPlaying) {
-                scheduleBackgroundKeepAliveResumes()
-            }
+        if (shouldAllowBackgroundPlayNow()) {
+            enterBackgroundPlaybackFromLifecycle()
         } else {
+            playerWebView.isInPipOrBackgroundMode = false
             playerWebView.onPause()
         }
         super.onPause()
@@ -2121,17 +2152,10 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         syncCookiesImmediately()
         browseWebView.onPause()
-        if (prefs.isBackgroundPlayEnabled && playerLayerState != PlayerLayerState.HIDDEN) {
-            playerWebView.isInPipOrBackgroundMode = true
-            playerWebView.evaluateJavascript(
-                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);",
-                null
-            )
+        if (shouldAllowBackgroundPlayNow() && playerLayerState != PlayerLayerState.HIDDEN) {
+            enterBackgroundPlaybackFromLifecycle()
             // 영상을 멈추고 나갔더라도 미디어 출력 패널에 썸네일과 컨트롤이 남아 있도록 서비스 동기화
             syncForegroundPlaybackService()
-            if (isVideoPlaying) {
-                scheduleBackgroundKeepAliveResumes()
-            }
         }
         super.onStop()
     }
