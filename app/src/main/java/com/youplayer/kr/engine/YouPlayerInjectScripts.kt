@@ -28,7 +28,8 @@ object YouPlayerInjectScripts {
         hideCommunityPostsEnabled: Boolean = true,
         channelSearchEnabled: Boolean = true,
         loopSingleTrackEnabled: Boolean = false,
-        skipWatchedAutoNextEnabled: Boolean = true
+        skipWatchedAutoNextEnabled: Boolean = true,
+        incognitoModeEnabled: Boolean = false
     ): String {
         return """
         (function() {
@@ -45,7 +46,8 @@ object YouPlayerInjectScripts {
                 hideCommunityPosts: $hideCommunityPostsEnabled,
                 channelSearch: $channelSearchEnabled,
                 loopSingleTrack: $loopSingleTrackEnabled,
-                skipWatchedAutoNext: $skipWatchedAutoNextEnabled
+                skipWatchedAutoNext: $skipWatchedAutoNextEnabled,
+                incognitoMode: $incognitoModeEnabled
             };
 
             if (window.__youPlayerInitialized) {
@@ -341,9 +343,67 @@ object YouPlayerInjectScripts {
                     return false;
                 };
 
+                function ensureHeaderActionButtons() {
+                    try {
+                        var header = document.querySelector('ytm-mobile-topbar-renderer, header.mobile-topbar-header');
+                        if (!header) return;
+                        var isIncognito = !!(window.__ypConfig && window.__ypConfig.incognitoMode);
+                        var container = document.getElementById('yp-header-actions');
+                        if (!container) {
+                            container = document.createElement('div');
+                            container.id = 'yp-header-actions';
+                            container.style.cssText = 'display:inline-flex;align-items:center;gap:2px;margin-left:6px;vertical-align:middle;flex-shrink:0;';
+
+                            var incBtn = document.createElement('button');
+                            incBtn.id = 'yp-header-incognito-btn';
+                            incBtn.type = 'button';
+                            incBtn.setAttribute('aria-label', '시크릿 모드');
+                            incBtn.style.cssText = 'width:34px;height:34px;border-radius:50%;border:none;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;';
+                            incBtn.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M12 4C9.5 4 7.7 5.6 7.2 8H4v2h16V8h-3.2C16.3 5.6 14.5 4 12 4zm-4.5 8C5.57 12 4 13.57 4 15.5S5.57 19 7.5 19c1.6 0 2.94-1.08 3.36-2.55.72-.35 1.56-.35 2.28 0C13.56 17.92 14.9 19 16.5 19c1.93 0 3.5-1.57 3.5-3.5S18.43 12 16.5 12c-1.52 0-2.82.97-3.3 2.33-.8-.28-1.6-.28-2.4 0C10.32 12.97 9.02 12 7.5 12z"/></svg>';
+                            incBtn.onclick = function(e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (window.YouPlayerBrowseBridge && window.YouPlayerBrowseBridge.toggleIncognitoFromHeader) {
+                                    window.YouPlayerBrowseBridge.toggleIncognitoFromHeader();
+                                }
+                            };
+
+                            var setBtn = document.createElement('button');
+                            setBtn.id = 'yp-header-settings-btn';
+                            setBtn.type = 'button';
+                            setBtn.setAttribute('aria-label', '플레이어 설정');
+                            setBtn.style.cssText = 'width:34px;height:34px;border-radius:50%;border:none;background:transparent;color:#E2E8F0;display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:pointer;';
+                            setBtn.innerHTML = '<svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor"><path d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.484.484 0 0 0 14.4 3h-3.84c-.24 0-.44.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L3.21 9.47a.48.48 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>';
+                            setBtn.onclick = function(e) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (window.YouPlayerBrowseBridge && window.YouPlayerBrowseBridge.openSettings) {
+                                    window.YouPlayerBrowseBridge.openSettings();
+                                }
+                            };
+
+                            container.appendChild(setBtn);
+                            container.appendChild(incBtn);
+
+                            var logoTarget = header.querySelector('ytm-home-logo, .mobile-topbar-header-endpoint, a[href="/"], #home-icon');
+                            if (logoTarget && logoTarget.parentNode) {
+                                logoTarget.parentNode.insertBefore(container, logoTarget.nextSibling);
+                            } else {
+                                header.appendChild(container);
+                            }
+                        }
+                        var incEl = document.getElementById('yp-header-incognito-btn');
+                        if (incEl) {
+                            incEl.style.color = isIncognito ? '#10B981' : '#E2E8F0';
+                            incEl.style.background = isIncognito ? 'rgba(16, 185, 129, 0.16)' : 'transparent';
+                        }
+                    } catch (e) {}
+                }
+
                 window.__ypBrowseTick = function() {
                     try {
                         if (window.__ypBrowsePaused) return;
+                        ensureHeaderActionButtons();
                         promoteNewToYouChipOnHome();
                         updateChannelSearchButton();
                         var isOnShortsPage = (location.pathname.indexOf('/shorts') === 0);

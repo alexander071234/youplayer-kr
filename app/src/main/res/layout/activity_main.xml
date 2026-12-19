@@ -53,12 +53,18 @@
             android:layout_weight="1"
             android:background="#000000">
 
-            <!-- [1계층] 홈 피드 · 검색 · 채널 탐색 전용 WebView (항상 배경에서 탐색 상태 유지) -->
-            <com.youplayer.kr.ui.YouPlayerWebView
-                android:id="@+id/browseWebView"
+            <!-- [1계층] 홈 피드 · 검색 · 채널 탐색 전용 WebView (당겨서 새로고침 지원) -->
+            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                android:id="@+id/browseSwipeRefresh"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:background="#000000" />
+                android:layout_height="match_parent">
+
+                <com.youplayer.kr.ui.YouPlayerWebView
+                    android:id="@+id/browseWebView"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#000000" />
+            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
             <!-- [2계층] 영상 재생(/watch) 전용 독립 컨테이너 (상단 영상 아래로 스와이프 시 손가락을 따라 미니창으로 실시간 축소) -->
             <com.youplayer.kr.ui.SwipeDownPlayerContainer
@@ -112,98 +118,6 @@
                 </FrameLayout>
             </com.youplayer.kr.ui.SwipeDownPlayerContainer>
         </FrameLayout>
-
-        <!-- 하단 구분선 -->
-        <View
-            android:id="@+id/bottomDivider"
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="#1E293B" />
-
-        <!-- 하단 트루블랙 퀵 컨트롤 바 (순서: 홈 -> 화면끄기 -> 시크릿 -> 설정) -->
-        <LinearLayout
-            android:id="@+id/bottomControlBar"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:background="#09090B"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:weightSum="3">
-
-            <LinearLayout
-                android:id="@+id/navBtnHome"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:src="@drawable/ic_home"
-                    android:tint="#94A3B8" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="홈"
-                    android:textColor="#94A3B8"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/navBtnIncognito"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:id="@+id/ivNavIncognito"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:src="@drawable/ic_incognito"
-                    android:tint="#94A3B8" />
-
-                <TextView
-                    android:id="@+id/tvNavIncognito"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="시크릿"
-                    android:textColor="#94A3B8"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/navBtnSettings"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:src="@drawable/ic_settings"
-                    android:tint="#94A3B8" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="설정"
-                    android:textColor="#94A3B8"
-                    android:textSize="11sp" />
-            </LinearLayout>
-        </LinearLayout>
     </LinearLayout>
 
     <!-- HTML5 전체화면 비디오 컨테이너 -->

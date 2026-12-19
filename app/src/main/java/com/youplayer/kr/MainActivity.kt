@@ -60,6 +60,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -94,17 +95,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnMiniCardExpand: ImageButton
     private lateinit var btnMiniCardClose: ImageButton
 
+    private lateinit var browseSwipeRefresh: SwipeRefreshLayout
     private lateinit var webProgressBar: ProgressBar
     private lateinit var topControlBar: LinearLayout
     private lateinit var topDivider: View
-    private lateinit var bottomDivider: View
-    private lateinit var bottomControlBar: LinearLayout
     private lateinit var fullscreenContainer: FrameLayout
 
     private lateinit var tvAdBlockBadge: TextView
     private lateinit var btnQuickShortsToggle: TextView
-    private lateinit var ivNavIncognito: ImageView
-    private lateinit var tvNavIncognito: TextView
 
     // HTML5 전체화면(CustomView) 상태
     private var customFullscreenView: View? = null
@@ -251,17 +249,14 @@ class MainActivity : AppCompatActivity() {
         btnMiniCardExpand = findViewById(R.id.btnMiniCardExpand)
         btnMiniCardClose = findViewById(R.id.btnMiniCardClose)
 
+        browseSwipeRefresh = findViewById(R.id.browseSwipeRefresh)
         webProgressBar = findViewById(R.id.webProgressBar)
         topControlBar = findViewById(R.id.topControlBar)
         topDivider = findViewById(R.id.topDivider)
-        bottomDivider = findViewById(R.id.bottomDivider)
-        bottomControlBar = findViewById(R.id.bottomControlBar)
         fullscreenContainer = findViewById(R.id.fullscreenContainer)
 
         tvAdBlockBadge = findViewById(R.id.tvAdBlockBadge)
         btnQuickShortsToggle = findViewById(R.id.btnQuickShortsToggle)
-        ivNavIncognito = findViewById(R.id.ivNavIncognito)
-        tvNavIncognito = findViewById(R.id.tvNavIncognito)
 
         touchLockOverlay = findViewById(R.id.touchLockOverlay)
         tvLockGestureHud = findViewById(R.id.tvLockGestureHud)
@@ -326,41 +321,21 @@ class MainActivity : AppCompatActivity() {
             closePlayerLayerCompletely()
         }
 
-        findViewById<View>(R.id.navBtnHome).setOnClickListener {
-            if (playerLayerState == PlayerLayerState.FULL_WATCH) {
-                animateMinimizeToFloatingMiniMode(fromProgress = 0f)
-            }
-            if (isCurrentlyOnHomeFeed(browseWebView.url ?: "")) {
-                browseWebView.reload()
-            } else {
-                browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
-            }
+        browseSwipeRefresh.setColorSchemeColors(
+            Color.parseColor("#FF2442"),
+            Color.parseColor("#38BDF8")
+        )
+        browseSwipeRefresh.setProgressBackgroundColorSchemeColor(Color.parseColor("#14141A"))
+        browseSwipeRefresh.setOnChildScrollUpCallback { _, _ ->
+            browseWebView.scrollY > 0 ||
+                playerLayerState == PlayerLayerState.FULL_WATCH ||
+                customFullscreenView != null
         }
-        findViewById<View>(R.id.navBtnIncognito).setOnClickListener {
-            val nextEnabled = !prefs.isIncognitoModeEnabled
-            if (nextEnabled && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                Toast.makeText(
-                    this,
-                    "이 기기의 시스템 WebView 버전에서는 시크릿 모드를 지원하지 않습니다.",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@setOnClickListener
-            }
-            prefs.isIncognitoModeEnabled = nextEnabled
-            closePlayerLayerCompletely()
-            Toast.makeText(
-                this,
-                if (nextEnabled) {
-                    "🕶️ 시크릿 모드로 전환합니다. (본계정 기록과 분리됨)"
-                } else {
-                    "시크릿 모드를 종료하고 본계정 세션으로 복귀합니다."
-                },
-                Toast.LENGTH_SHORT
-            ).show()
-            recreate()
-        }
-        findViewById<View>(R.id.navBtnSettings).setOnClickListener {
-            showSettingsBottomSheet()
+        browseSwipeRefresh.setOnRefreshListener {
+            browseWebView.reload()
+            mainHandler.postDelayed({
+                browseSwipeRefresh.isRefreshing = false
+            }, 4000L)
         }
     }
 
@@ -557,36 +532,42 @@ class MainActivity : AppCompatActivity() {
         if (customFullscreenView != null || playerLayerState != PlayerLayerState.FULL_WATCH) return
         val js = """
             (function() {
-                function tryClickFs() {
+                var done = false;
+                function tryClickFs(allowHidden) {
+                    if (done) return true;
                     var btns = document.querySelectorAll('.fullscreen-icon, button[aria-label*="전체화면"], button[aria-label*="Fullscreen"], .ytp-fullscreen-button');
                     for (var i = 0; i < btns.length; i++) {
-                        if (btns[i] && btns[i].offsetParent !== null) {
+                        if (btns[i] && (allowHidden || btns[i].offsetParent !== null)) {
+                            done = true;
                             btns[i].click();
                             return true;
                         }
                     }
-                    if (btns.length > 0) {
-                        btns[0].click();
-                        return true;
-                    }
                     return false;
                 }
-                if (tryClickFs()) return;
+                if (tryClickFs(false)) return;
 
-                var player = document.querySelector('#movie_player');
+                var player = document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
+                var vid = document.querySelector('video');
                 if (player) {
                     try { if (typeof player.wakeUpControls === 'function') player.wakeUpControls(); } catch (e) {}
-                    try { if (typeof player.toggleFullscreen === 'function') { player.toggleFullscreen(); return; } } catch (e) {}
+                    try { if (typeof player.toggleFullscreen === 'function') { done = true; player.toggleFullscreen(); return; } } catch (e) {}
+                    try { player.click(); } catch (e) {}
+                } else if (vid) {
+                    try { vid.click(); } catch (e) {}
                 }
+
+                setTimeout(function() { tryClickFs(false); }, 50);
+                setTimeout(function() { tryClickFs(true); }, 150);
                 setTimeout(function() {
-                    if (tryClickFs()) return;
-                    var target = document.querySelector('#movie_player') || document.querySelector('video');
+                    if (tryClickFs(true)) return;
+                    var target = player || vid;
                     if (target && target.requestFullscreen) {
                         try { target.requestFullscreen(); } catch (e) {}
                     } else if (target && target.webkitRequestFullscreen) {
                         try { target.webkitRequestFullscreen(); } catch (e) {}
                     }
-                }, 50);
+                }, 300);
             })();
         """.trimIndent()
         playerWebView.evaluateJavascript(js, null)
@@ -742,6 +723,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                browseSwipeRefresh.isRefreshing = false
                 injectScriptsToWebView(browseWebView, isBrowseLayer = true)
                 syncCookiesImmediately()
                 if (!hasPrewarmedPlayerWebView) {
@@ -843,8 +825,6 @@ class MainActivity : AppCompatActivity() {
                     )
                 )
                 fullscreenContainer.visibility = View.VISIBLE
-                bottomControlBar.visibility = View.GONE
-                bottomDivider.visibility = View.GONE
                 setSystemBarsFullscreen(true)
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             }
@@ -1288,10 +1268,6 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = null
 
         playerCardContainer.isSwipeDownEnabled = (playerLayerState == PlayerLayerState.FULL_WATCH)
-        if (!isInPictureInPictureMode) {
-            bottomDivider.visibility = View.VISIBLE
-            bottomControlBar.visibility = View.VISIBLE
-        }
         setSystemBarsFullscreen(false)
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
@@ -1464,8 +1440,6 @@ class MainActivity : AppCompatActivity() {
 
             topControlBar.visibility = View.GONE
             topDivider.visibility = View.GONE
-            bottomDivider.visibility = View.GONE
-            bottomControlBar.visibility = View.GONE
             miniVideoDragOverlay.visibility = View.GONE
             btnTouchLock.visibility = View.GONE
             settingsDialog?.dismiss()
@@ -1506,11 +1480,9 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
-            // 상단 바는 영구 제거 상태(GONE)로 유지하고 하단 바만 복원
+            // 상단 바는 영구 제거 상태(GONE)로 유지
             topControlBar.visibility = View.GONE
             topDivider.visibility = View.GONE
-            bottomDivider.visibility = View.VISIBLE
-            bottomControlBar.visibility = View.VISIBLE
 
             cancelBackgroundKeepAliveResumes()
             mainHandler.removeCallbacksAndMessages(pipExitCheckToken)
@@ -1591,7 +1563,8 @@ class MainActivity : AppCompatActivity() {
             hideCommunityPostsEnabled = prefs.isHideCommunityPostsEnabled,
             channelSearchEnabled = prefs.isChannelSearchEnabled,
             loopSingleTrackEnabled = prefs.isLoopSingleTrackEnabled,
-            skipWatchedAutoNextEnabled = prefs.isSkipWatchedAutoNextEnabled
+            skipWatchedAutoNextEnabled = prefs.isSkipWatchedAutoNextEnabled,
+            incognitoModeEnabled = prefs.isIncognitoModeEnabled
         )
         wv.evaluateJavascript(script, null)
         if (!isBrowseLayer && wv.isInPipOrBackgroundMode) {
@@ -1622,7 +1595,8 @@ class MainActivity : AppCompatActivity() {
                     hideCommunityPosts: ${prefs.isHideCommunityPostsEnabled},
                     channelSearch: ${prefs.isChannelSearchEnabled},
                     loopSingleTrack: ${prefs.isLoopSingleTrackEnabled},
-                    skipWatchedAutoNext: ${prefs.isSkipWatchedAutoNextEnabled}
+                    skipWatchedAutoNext: ${prefs.isSkipWatchedAutoNextEnabled},
+                    incognitoMode: ${prefs.isIncognitoModeEnabled}
                 });
             }
         """.trimIndent()
@@ -1652,12 +1626,33 @@ class MainActivity : AppCompatActivity() {
             btnQuickShortsToggle.setBackgroundResource(R.drawable.bg_chip_inactive)
             btnQuickShortsToggle.setTextColor(Color.parseColor("#94A3B8"))
         }
+    }
 
-        val incognitoColor = Color.parseColor(
-            if (prefs.isIncognitoModeEnabled) "#10B981" else "#94A3B8"
-        )
-        ivNavIncognito.imageTintList = ColorStateList.valueOf(incognitoColor)
-        tvNavIncognito.setTextColor(incognitoColor)
+    private fun applyIncognitoModeChange(nextEnabled: Boolean): Boolean {
+        if (nextEnabled && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            Toast.makeText(
+                this,
+                "이 기기의 시스템 WebView 버전에서는 시크릿 모드를 지원하지 않습니다.",
+                Toast.LENGTH_LONG
+            ).show()
+            return false
+        }
+        if (prefs.isIncognitoModeEnabled != nextEnabled) {
+            prefs.isIncognitoModeEnabled = nextEnabled
+            settingsDialog?.dismiss()
+            closePlayerLayerCompletely()
+            Toast.makeText(
+                this,
+                if (nextEnabled) {
+                    "🕶️ 시크릿 모드로 전환합니다. (본계정 기록과 분리됨)"
+                } else {
+                    "시크릿 모드를 종료하고 본계정 세션으로 복귀합니다."
+                },
+                Toast.LENGTH_SHORT
+            ).show()
+            recreate()
+        }
+        return true
     }
 
     private fun startOrCancelSleepTimer(minutes: Int, statusTextView: TextView? = null) {
@@ -1853,29 +1848,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         switchIncognitoMode.setOnCheckedChangeListener { buttonView, isChecked ->
-            if (isChecked && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            if (!applyIncognitoModeChange(isChecked)) {
                 buttonView.isChecked = false
-                Toast.makeText(
-                    this,
-                    "이 기기의 시스템 WebView 버전에서는 시크릿 모드를 지원하지 않습니다.",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@setOnCheckedChangeListener
-            }
-            if (prefs.isIncognitoModeEnabled != isChecked) {
-                prefs.isIncognitoModeEnabled = isChecked
-                dialog.dismiss()
-                closePlayerLayerCompletely()
-                Toast.makeText(
-                    this,
-                    if (isChecked) {
-                        "🕶️ 시크릿 모드로 전환합니다. (본계정 기록과 분리됨)"
-                    } else {
-                        "시크릿 모드를 종료하고 본계정 세션으로 복귀합니다."
-                    },
-                    Toast.LENGTH_SHORT
-                ).show()
-                recreate()
             }
         }
 
@@ -2165,8 +2139,6 @@ class MainActivity : AppCompatActivity() {
             // PiP 고정 CSS 및 스와이프 다운 잠김이 남지 않도록 안전하게 복원
             topControlBar.visibility = View.GONE
             topDivider.visibility = View.GONE
-            bottomDivider.visibility = View.VISIBLE
-            bottomControlBar.visibility = View.VISIBLE
 
             playerWebView.isInPipOrBackgroundMode = false
             playerWebView.requestFocus()
@@ -2232,6 +2204,20 @@ class MainActivity : AppCompatActivity() {
                 if (playerLayerState != PlayerLayerState.HIDDEN && isVideoPlaying) {
                     closePlayerLayerCompletely()
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun openSettings() {
+            runOnUiThread {
+                showSettingsBottomSheet()
+            }
+        }
+
+        @JavascriptInterface
+        fun toggleIncognitoFromHeader() {
+            runOnUiThread {
+                applyIncognitoModeChange(!prefs.isIncognitoModeEnabled)
             }
         }
     }

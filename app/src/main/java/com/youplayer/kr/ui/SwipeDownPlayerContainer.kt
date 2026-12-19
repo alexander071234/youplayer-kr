@@ -89,9 +89,9 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                     return true
                 }
 
-                // 수직 위 방향으로 스와이프하면 전체화면 전환 제스처로 가로챔
+                // 수직 위 방향으로 스와이프하면 전체화면 전환 제스처로 가로챔 (약간의 대각선 스와이프도 허용)
                 val upwardDy = -dy
-                if (upwardDy > touchSlop * 1.15f && upwardDy > abs(dx) * 1.25f) {
+                if (upwardDy > touchSlop * 0.95f && upwardDy > abs(dx) * 1.05f) {
                     isDraggingUp = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                     return true
@@ -126,7 +126,7 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                     isDraggingUp = false
                     startedInTopVideoZone = false
 
-                    if (upwardDy > dpToPx(28) || (yVelocity < -450f && upwardDy > dpToPx(12))) {
+                    if (upwardDy > dpToPx(22) || (yVelocity < -350f && upwardDy > dpToPx(10))) {
                         onSwipeUpToFullscreen?.invoke()
                     }
                     return true
