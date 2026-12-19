@@ -434,7 +434,21 @@ object YouPlayerInjectScripts {
                             parentTarget.appendChild(container);
                         }
 
-                        if (header) {
+                        var isSearchPage = location.pathname.indexOf('/results') === 0;
+                        var isSearchInputOpen = false;
+                        try {
+                            var searchEl = document.querySelector('ytm-searchbox input, .searchbox-input-wrapper input, input#search');
+                            if (searchEl && (document.activeElement === searchEl || searchEl.offsetParent !== null)) {
+                                isSearchInputOpen = true;
+                            }
+                            if (!isSearchInputOpen && header && header.getAttribute('mode') === 'searching') {
+                                isSearchInputOpen = true;
+                            }
+                        } catch (e) {}
+
+                        if (isSearchPage || isSearchInputOpen) {
+                            container.style.display = 'none';
+                        } else if (header) {
                             var hRect = header.getBoundingClientRect();
                             if (hRect.bottom <= 8 || hRect.height <= 0) {
                                 container.style.display = 'none';
