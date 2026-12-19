@@ -440,30 +440,26 @@ object YouPlayerInjectScripts {
                                 container.style.display = 'none';
                             } else {
                                 container.style.display = 'inline-flex';
+                                var isChannelPage = !!getChannelBasePath(location.pathname);
                                 var homeLogo = header.querySelector('ytm-home-logo');
                                 var hLogoRect = homeLogo ? homeLogo.getBoundingClientRect() : null;
-                                var hasHomeLogo = !!(hLogoRect && hLogoRect.width > 10 && hLogoRect.right > 40 && hLogoRect.right < window.innerWidth - 110);
+                                var hasHomeLogo = !isChannelPage && !!(hLogoRect && hLogoRect.width > 10 && hLogoRect.right > 40 && hLogoRect.right < window.innerWidth - 110);
 
                                 if (hasHomeLogo) {
                                     container.style.left = Math.round(hLogoRect.right + 6) + 'px';
                                     container.style.top = Math.max(4, Math.round(hLogoRect.top + (hLogoRect.height - 34) / 2)) + 'px';
+                                    container.style.background = 'transparent';
+                                    container.style.padding = '0';
+                                    container.style.borderRadius = '0';
+                                    container.style.boxShadow = 'none';
                                 } else {
-                                    // 채널명/검색어 등 왼쪽 타이틀이 표시될 때는 우측 검색/프로필 아이콘 바로 왼쪽에 배치해 가림 방지
-                                    var rightAnchor = header.querySelector(
-                                        'button[aria-label*="검색"], button[aria-label*="Search"], .topbar-menu-button-avatar-button'
-                                    );
-                                    var rRect = rightAnchor ? rightAnchor.getBoundingClientRect() : null;
-                                    var targetLeft = (rRect && rRect.left > 120) ? Math.round(rRect.left - 84) : Math.max(120, window.innerWidth - 172);
-                                    container.style.left = targetLeft + 'px';
-                                    container.style.top = Math.max(4, Math.round(hRect.top + (hRect.height - 34) / 2)) + 'px';
-
-                                    var titleEl = header.querySelector('.mobile-topbar-title, h1, [role="heading"]');
-                                    if (titleEl && titleEl.style) {
-                                        titleEl.style.maxWidth = Math.max(80, targetLeft - 56) + 'px';
-                                        titleEl.style.overflow = 'hidden';
-                                        titleEl.style.textOverflow = 'ellipsis';
-                                        titleEl.style.whiteSpace = 'nowrap';
-                                    }
+                                    // 채널/서브페이지에서는 상단 채널명을 가리지 않도록 원래 로고 기준 살짝 아래에 배치
+                                    container.style.left = '14px';
+                                    container.style.top = Math.round(hRect.bottom + 8) + 'px';
+                                    container.style.background = 'rgba(15, 23, 42, 0.88)';
+                                    container.style.padding = '2px 6px';
+                                    container.style.borderRadius = '999px';
+                                    container.style.boxShadow = '0 2px 10px rgba(0, 0, 0, 0.45)';
                                 }
                             }
                         } else {
