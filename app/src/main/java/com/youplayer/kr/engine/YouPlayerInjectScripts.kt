@@ -305,12 +305,42 @@ object YouPlayerInjectScripts {
                             var targetChip = null;
                             for (var c = 0; c < chips.length; c++) {
                                 var label = (chips[c].textContent || '').trim();
-                                if (label.indexOf('새로운 맞춤 동영상') !== -1 || label.toLowerCase().indexOf('new to you') !== -1) {
+                                if (chips[c].getAttribute('data-yp-new-chip') === '1' ||
+                                    label.indexOf('새로운 맞춤 동영상') !== -1 ||
+                                    label.toLowerCase().indexOf('new to you') !== -1) {
                                     targetChip = chips[c];
                                     break;
                                 }
                             }
                             if (targetChip && targetChip.parentNode) {
+                                targetChip.setAttribute('data-yp-new-chip', '1');
+                                var txtNodes = targetChip.querySelectorAll('.yt-core-attributed-string, yt-formatted-string, span, a, button');
+                                var renamed = false;
+                                for (var t = 0; t < txtNodes.length; t++) {
+                                    var tn = txtNodes[t];
+                                    if (tn.children.length === 0) {
+                                        var rawTxt = (tn.textContent || '').trim();
+                                        if (rawTxt.indexOf('새로운 맞춤 동영상') !== -1 || rawTxt.toLowerCase().indexOf('new to you') !== -1) {
+                                            tn.textContent = '맞춤';
+                                            renamed = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!renamed) {
+                                    var curLabel = (targetChip.textContent || '').trim();
+                                    if (curLabel.indexOf('새로운 맞춤 동영상') !== -1 || curLabel.toLowerCase().indexOf('new to you') !== -1) {
+                                        var walker = document.createTreeWalker(targetChip, NodeFilter.SHOW_TEXT, null, false);
+                                        var node;
+                                        while ((node = walker.nextNode())) {
+                                            var nv = (node.nodeValue || '').trim();
+                                            if (nv.indexOf('새로운 맞춤 동영상') !== -1 || nv.toLowerCase().indexOf('new to you') !== -1) {
+                                                node.nodeValue = '맞춤';
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
                                 var isSelected = targetChip.hasAttribute('selected') ||
                                                  targetChip.getAttribute('aria-selected') === 'true' ||
                                                  (targetChip.classList && targetChip.classList.contains('selected'));
@@ -335,7 +365,9 @@ object YouPlayerInjectScripts {
                     var chips = document.querySelectorAll('ytm-chip-cloud-chip-renderer, chip-shape, button, [role="tab"]');
                     for (var c = 0; c < chips.length; c++) {
                         var label = (chips[c].textContent || '').trim();
-                        if (label.indexOf('새로운 맞춤 동영상') !== -1 || label.toLowerCase().indexOf('new to you') !== -1) {
+                        if (chips[c].getAttribute('data-yp-new-chip') === '1' ||
+                            label.indexOf('새로운 맞춤 동영상') !== -1 ||
+                            label.toLowerCase().indexOf('new to you') !== -1) {
                             chips[c].click();
                             return true;
                         }
@@ -367,7 +399,7 @@ object YouPlayerInjectScripts {
 
                             container = document.createElement('div');
                             container.id = 'yp-header-actions';
-                            container.style.cssText = 'position:fixed;top:7px;left:118px;z-index:2147483645;display:inline-flex;align-items:center;gap:2px;pointer-events:auto;';
+                            container.style.cssText = 'position:fixed;top:7px;left:118px;z-index:2147483645;display:inline-flex;align-items:center;gap:10px;pointer-events:auto;';
 
                             var incBtn = document.createElement('button');
                             incBtn.id = 'yp-header-incognito-btn';
@@ -397,8 +429,8 @@ object YouPlayerInjectScripts {
                                 }
                             };
 
-                            container.appendChild(setBtn);
                             container.appendChild(incBtn);
+                            container.appendChild(setBtn);
                             parentTarget.appendChild(container);
                         }
 
