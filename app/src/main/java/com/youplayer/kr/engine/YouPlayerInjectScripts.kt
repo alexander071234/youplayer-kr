@@ -27,7 +27,8 @@ object YouPlayerInjectScripts {
         musicModeEnabled: Boolean = false,
         hideCommunityPostsEnabled: Boolean = true,
         channelSearchEnabled: Boolean = true,
-        loopSingleTrackEnabled: Boolean = false
+        loopSingleTrackEnabled: Boolean = false,
+        skipWatchedAutoNextEnabled: Boolean = true
     ): String {
         return """
         (function() {
@@ -43,7 +44,8 @@ object YouPlayerInjectScripts {
                 musicMode: $musicModeEnabled,
                 hideCommunityPosts: $hideCommunityPostsEnabled,
                 channelSearch: $channelSearchEnabled,
-                loopSingleTrack: $loopSingleTrackEnabled
+                loopSingleTrack: $loopSingleTrackEnabled,
+                skipWatchedAutoNext: $skipWatchedAutoNextEnabled
             };
 
             if (window.__youPlayerInitialized) {
@@ -65,6 +67,38 @@ object YouPlayerInjectScripts {
             window.__ypAppliedQualityVideoId = '';
             window.__ypIsLongPress2xActive = false;
             window.__ypWatchHistory = [];
+
+            function extractVideoIdFromUrl(u) {
+                if (!u) return '';
+                var m = u.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
+                if (m) return m[1];
+                var s = u.match(/(?:youtu\.be\/|\/shorts\/|\/embed\/)([a-zA-Z0-9_-]{11})/);
+                return s ? s[1] : '';
+            }
+
+            function getPlayedVideoIds() {
+                if (Array.isArray(window.__ypPlayedVideoIds)) return window.__ypPlayedVideoIds;
+                try {
+                    var raw = sessionStorage.getItem('yp_played_vids_v1');
+                    var parsed = raw ? JSON.parse(raw) : [];
+                    window.__ypPlayedVideoIds = Array.isArray(parsed) ? parsed : [];
+                } catch (e) {
+                    window.__ypPlayedVideoIds = [];
+                }
+                return window.__ypPlayedVideoIds;
+            }
+
+            function recordPlayedVideoId(vid) {
+                if (!vid) return;
+                var list = getPlayedVideoIds();
+                if (list.indexOf(vid) === -1) {
+                    list.push(vid);
+                    if (list.length > 60) list.shift();
+                    try {
+                        sessionStorage.setItem('yp_played_vids_v1', JSON.stringify(list));
+                    } catch (e) {}
+                }
+            }
 
             // =========================================================================
             // 0. 네트워크 환경 맞춤형 적응형 스트리밍(ABR) 보존
@@ -258,9 +292,53 @@ object YouPlayerInjectScripts {
                     }, 150);
                 }, { passive: true });
 
+                function promoteNewToYouChipOnHome() {
+                    try {
+                        if (location.pathname !== '/' && location.pathname !== '') return;
+                        var chipBars = document.querySelectorAll('ytm-feed-filter-chip-bar-renderer, .chip-bar, [role="tablist"]');
+                        for (var cb = 0; cb < chipBars.length; cb++) {
+                            var bar = chipBars[cb];
+                            var chips = bar.querySelectorAll('ytm-chip-cloud-chip-renderer, chip-shape, button, [role="tab"]');
+                            if (!chips || chips.length < 2) continue;
+                            var targetChip = null;
+                            for (var c = 0; c < chips.length; c++) {
+                                var label = (chips[c].textContent || '').trim();
+                                if (label.indexOf('새로운 맞춤 동영상') !== -1 || label.toLowerCase().indexOf('new to you') !== -1) {
+                                    targetChip = chips[c];
+                                    break;
+                                }
+                            }
+                            if (targetChip && targetChip.parentNode) {
+                                if (!targetChip.getAttribute('data-yp-new-to-you')) {
+                                    targetChip.setAttribute('data-yp-new-to-you', '1');
+                                    targetChip.style.border = '1px solid #38BDF8';
+                                    targetChip.style.borderRadius = '16px';
+                                }
+                                var firstChip = chips[0];
+                                if (firstChip && firstChip.parentNode === targetChip.parentNode && firstChip.nextSibling !== targetChip) {
+                                    targetChip.parentNode.insertBefore(targetChip, firstChip.nextSibling);
+                                }
+                            }
+                        }
+                    } catch (e) {}
+                }
+
+                window.__youPlayerOpenNewToYouFeed = function() {
+                    var chips = document.querySelectorAll('ytm-chip-cloud-chip-renderer, chip-shape, button, [role="tab"]');
+                    for (var c = 0; c < chips.length; c++) {
+                        var label = (chips[c].textContent || '').trim();
+                        if (label.indexOf('새로운 맞춤 동영상') !== -1 || label.toLowerCase().indexOf('new to you') !== -1) {
+                            chips[c].click();
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+
                 window.__ypBrowseTick = function() {
                     try {
                         if (window.__ypBrowsePaused) return;
+                        promoteNewToYouChipOnHome();
                         updateChannelSearchButton();
                         var isOnShortsPage = (location.pathname.indexOf('/shorts') === 0);
                         if (isOnShortsPage) {
@@ -1060,6 +1138,9 @@ object YouPlayerInjectScripts {
                             hList.push(location.href);
                             if (hList.length > 30) hList.shift();
                         }
+                        if (video && !video.paused && video.currentTime > 1.0) {
+                            recordPlayedVideoId(extractVideoIdFromUrl(location.href));
+                        }
                     }
 
                     var shouldKeepAlive = window.__ypInPipMode ||
@@ -1375,6 +1456,13 @@ object YouPlayerInjectScripts {
                     }
                 }
 
+                // 1-1) 재생목록이 아닌 단일 영상이고 '본 영상 건너뛰기'가 켜져 있으면, 안 본 추천 영상을 우선 선택
+                if ((!playlistItems || playlistItems.length === 0) && window.__ypConfig && window.__ypConfig.skipWatchedAutoNext) {
+                    if (clickOrNavigateNextRecommendedVideo()) {
+                        return;
+                    }
+                }
+
                 // 2) 화면의 실제 '다음 화살표(⏭)' 버튼이 활성 상태면 즉시 클릭
                 var nextArrowBtn = document.querySelector(
                     '.player-controls-middle-core-buttons button[aria-label*="다음"], ' +
@@ -1413,19 +1501,39 @@ object YouPlayerInjectScripts {
                     'ytm-compact-video-renderer a[href*="/watch"], ' +
                     'a.compact-media-item-image[href*="/watch"]'
                 );
-                var curVideoId = (location.search.match(/[?&]v=([^&]+)/) || [])[1] || '';
-                for (var i = 0; i < nextAnchors.length; i++) {
-                    var anchor = nextAnchors[i];
-                    var href = anchor.href || '';
-                    if (href.indexOf('/watch') !== -1 && (!curVideoId || href.indexOf(curVideoId) === -1)) {
-                        try {
-                            anchor.click();
-                            return;
-                        } catch (e) {}
-                        window.__youPlayerOpenWatchSpa(href);
-                        return;
+                var curVideoId = extractVideoIdFromUrl(location.href);
+                var playedIds = getPlayedVideoIds();
+                var skipWatched = !!(window.__ypConfig && window.__ypConfig.skipWatchedAutoNext);
+
+                if (skipWatched) {
+                    for (var i = 0; i < nextAnchors.length; i++) {
+                        var anchor = nextAnchors[i];
+                        var href = anchor.href || '';
+                        var candId = extractVideoIdFromUrl(href);
+                        if (href.indexOf('/watch') !== -1 && candId && candId !== curVideoId && playedIds.indexOf(candId) === -1) {
+                            try {
+                                anchor.click();
+                                return true;
+                            } catch (e) {}
+                            window.__youPlayerOpenWatchSpa(href);
+                            return true;
+                        }
                     }
                 }
+
+                for (var j = 0; j < nextAnchors.length; j++) {
+                    var fallbackAnchor = nextAnchors[j];
+                    var fallbackHref = fallbackAnchor.href || '';
+                    if (fallbackHref.indexOf('/watch') !== -1 && (!curVideoId || fallbackHref.indexOf(curVideoId) === -1)) {
+                        try {
+                            fallbackAnchor.click();
+                            return true;
+                        } catch (e) {}
+                        window.__youPlayerOpenWatchSpa(fallbackHref);
+                        return true;
+                    }
+                }
+                return false;
             }
 
             // [미디어 출력 ⏮ 이전 영상 이동]

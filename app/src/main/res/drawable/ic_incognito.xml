@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Classic incognito hat -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M17.2,11.5L15.5,5.3C15.3,4.5 14.6,4 13.8,4H10.2C9.4,4 8.7,4.5 8.5,5.3L6.8,11.5H3V13H21V11.5H17.2Z" />
+    <!-- Glasses (left lens, bridge, right lens) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M7.5,14.2A2.8,2.8 0 1,0 7.5,19.8A2.8,2.8 0 1,0 7.5,14.2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16.5,14.2A2.8,2.8 0 1,0 16.5,19.8A2.8,2.8 0 1,0 16.5,14.2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M10.1,16.2C11.2,15.6 12.8,15.6 13.9,16.2V17.6C12.8,17.1 11.2,17.1 10.1,17.6V16.2Z" />
+</vector>

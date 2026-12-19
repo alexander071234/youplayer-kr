@@ -28,6 +28,10 @@ class PreferenceManager(context: Context) {
         get() = prefs.getBoolean(KEY_LOOP_SINGLE_TRACK, false)
         set(value) = prefs.edit().putBoolean(KEY_LOOP_SINGLE_TRACK, value).apply()
 
+    var isSkipWatchedAutoNextEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SKIP_WATCHED_AUTO_NEXT, true)
+        set(value) = prefs.edit().putBoolean(KEY_SKIP_WATCHED_AUTO_NEXT, value).apply()
+
     var isBackgroundPlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_BG_PLAY, true)
         set(value) = prefs.edit().putBoolean(KEY_BG_PLAY, value).apply()
@@ -35,6 +39,10 @@ class PreferenceManager(context: Context) {
     var isFullscreenBackgroundPlayEnabled: Boolean
         get() = prefs.getBoolean(KEY_FULLSCREEN_BG_PLAY, true)
         set(value) = prefs.edit().putBoolean(KEY_FULLSCREEN_BG_PLAY, value).apply()
+
+    var isIncognitoModeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_INCOGNITO_MODE, false)
+        set(value) = prefs.edit().putBoolean(KEY_INCOGNITO_MODE, value).apply()
 
     var isAutoPipEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_PIP, true)
@@ -116,9 +124,11 @@ class PreferenceManager(context: Context) {
         private const val KEY_HIDE_COMMUNITY_POSTS = "hide_community_posts_enabled"
         private const val KEY_CHANNEL_SEARCH = "channel_search_enabled"
         private const val KEY_LOOP_SINGLE_TRACK = "loop_single_track_enabled"
+        private const val KEY_SKIP_WATCHED_AUTO_NEXT = "skip_watched_auto_next_enabled"
         private const val KEY_SEEN_SURPRISE_IDS = "seen_surprise_message_ids"
         private const val KEY_BG_PLAY = "bg_play_enabled"
         private const val KEY_FULLSCREEN_BG_PLAY = "fullscreen_bg_play_enabled"
+        private const val KEY_INCOGNITO_MODE = "incognito_mode_enabled"
         private const val KEY_AUTO_PIP = "auto_pip_enabled"
         private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"
         private const val KEY_AUTO_HIGH_QUALITY = "auto_high_quality_v8_opt_in"

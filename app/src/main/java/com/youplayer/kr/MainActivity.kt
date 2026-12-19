@@ -14,6 +14,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -49,6 +50,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -58,6 +60,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.SwitchCompat
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.youplayer.kr.data.PreferenceManager
 import com.youplayer.kr.engine.AdBlockEngine
@@ -98,8 +103,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var tvAdBlockBadge: TextView
     private lateinit var btnQuickShortsToggle: TextView
-    private lateinit var tvNavMusicStatus: TextView
-    private lateinit var tvNavBgStatus: TextView
+    private lateinit var ivNavIncognito: ImageView
+    private lateinit var tvNavIncognito: TextView
 
     // HTML5 전체화면(CustomView) 상태
     private var customFullscreenView: View? = null
@@ -259,8 +264,8 @@ class MainActivity : AppCompatActivity() {
 
         tvAdBlockBadge = findViewById(R.id.tvAdBlockBadge)
         btnQuickShortsToggle = findViewById(R.id.btnQuickShortsToggle)
-        tvNavMusicStatus = findViewById(R.id.tvNavMusicStatus)
-        tvNavBgStatus = findViewById(R.id.tvNavBgStatus)
+        ivNavIncognito = findViewById(R.id.ivNavIncognito)
+        tvNavIncognito = findViewById(R.id.tvNavIncognito)
 
         touchLockOverlay = findViewById(R.id.touchLockOverlay)
         tvLockGestureHud = findViewById(R.id.tvLockGestureHud)
@@ -287,7 +292,11 @@ class MainActivity : AppCompatActivity() {
             if (playerLayerState == PlayerLayerState.FULL_WATCH) {
                 animateMinimizeToFloatingMiniMode(fromProgress = 0f)
             }
-            browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
+            if (isCurrentlyOnHomeFeed(browseWebView.url ?: "")) {
+                browseWebView.reload()
+            } else {
+                browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
+            }
         }
 
         tvAdBlockBadge.setOnClickListener {
@@ -322,48 +331,41 @@ class MainActivity : AppCompatActivity() {
             closePlayerLayerCompletely()
         }
 
-        val navBtnMusicMode = findViewById<View>(R.id.navBtnMusicMode)
-        navBtnMusicMode.setOnClickListener {
-            prefs.isMusicModeEnabled = !prefs.isMusicModeEnabled
-            applyLiveConfigToBothWebViews()
-            refreshTopAndBottomStatusBadges()
-            val msg = if (prefs.isMusicModeEnabled) {
-                "음악 모드 ON (저화질·저발열·버퍼링 최소화 · 길게 누르면 화면 끄기)"
-            } else {
-                "음악 모드가 해제되어 일반 화질로 재생됩니다."
-            }
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-        navBtnMusicMode.setOnLongClickListener {
-            enterPocketScreenOffMode()
-            true
-        }
         findViewById<View>(R.id.navBtnHome).setOnClickListener {
             if (playerLayerState == PlayerLayerState.FULL_WATCH) {
                 animateMinimizeToFloatingMiniMode(fromProgress = 0f)
             }
-            browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
-        }
-        findViewById<View>(R.id.navBtnBgPlay).setOnClickListener {
-            prefs.isBackgroundPlayEnabled = !prefs.isBackgroundPlayEnabled
-            playerWebView.allowBackgroundPlayback = prefs.isBackgroundPlayEnabled
-            applyLiveConfigToBothWebViews()
-            refreshTopAndBottomStatusBadges()
-            syncForegroundPlaybackService()
-            val msg = if (prefs.isBackgroundPlayEnabled) {
-                "백그라운드 & 화면 꺼짐 재생이 활성화되었습니다."
-            } else {
-                "백그라운드 재생이 해제되었습니다."
-            }
-            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-        }
-        findViewById<View>(R.id.navBtnRefresh).setOnClickListener {
-            syncCookiesImmediately()
-            if (playerLayerState == PlayerLayerState.FULL_WATCH) {
-                playerWebView.reload()
-            } else {
+            if (isCurrentlyOnHomeFeed(browseWebView.url ?: "")) {
                 browseWebView.reload()
+            } else {
+                browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
             }
+        }
+        findViewById<View>(R.id.navBtnScreenOff).setOnClickListener {
+            enterPocketScreenOffMode()
+        }
+        findViewById<View>(R.id.navBtnIncognito).setOnClickListener {
+            val nextEnabled = !prefs.isIncognitoModeEnabled
+            if (nextEnabled && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                Toast.makeText(
+                    this,
+                    "이 기기의 시스템 WebView 버전에서는 시크릿 모드를 지원하지 않습니다.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+            prefs.isIncognitoModeEnabled = nextEnabled
+            closePlayerLayerCompletely()
+            Toast.makeText(
+                this,
+                if (nextEnabled) {
+                    "🕶️ 시크릿 모드로 전환합니다. (본계정 기록과 분리됨)"
+                } else {
+                    "시크릿 모드를 종료하고 본계정 세션으로 복귀합니다."
+                },
+                Toast.LENGTH_SHORT
+            ).show()
+            recreate()
         }
         findViewById<View>(R.id.navBtnSettings).setOnClickListener {
             showSettingsBottomSheet()
@@ -658,8 +660,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun activeCookieManager(): CookieManager {
+        if (prefs.isIncognitoModeEnabled && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            return ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME).cookieManager
+        }
+        return CookieManager.getInstance()
+    }
+
     private fun setupDualLayerWebViews() {
-        val cookieManager = CookieManager.getInstance()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            try {
+                val store = ProfileStore.getInstance()
+                if (prefs.isIncognitoModeEnabled) {
+                    store.getOrCreateProfile(INCOGNITO_PROFILE_NAME)
+                    WebViewCompat.setProfile(browseWebView, INCOGNITO_PROFILE_NAME)
+                    WebViewCompat.setProfile(playerWebView, INCOGNITO_PROFILE_NAME)
+                } else {
+                    store.deleteProfile(INCOGNITO_PROFILE_NAME)
+                }
+            } catch (_: Exception) {
+                prefs.isIncognitoModeEnabled = false
+            }
+        } else if (prefs.isIncognitoModeEnabled) {
+            prefs.isIncognitoModeEnabled = false
+        }
+
+        val cookieManager = activeCookieManager()
         cookieManager.setAcceptCookie(true)
         cookieManager.setAcceptThirdPartyCookies(browseWebView, true)
         cookieManager.setAcceptThirdPartyCookies(playerWebView, true)
@@ -1626,7 +1652,8 @@ class MainActivity : AppCompatActivity() {
             musicModeEnabled = prefs.isMusicModeEnabled,
             hideCommunityPostsEnabled = prefs.isHideCommunityPostsEnabled,
             channelSearchEnabled = prefs.isChannelSearchEnabled,
-            loopSingleTrackEnabled = prefs.isLoopSingleTrackEnabled
+            loopSingleTrackEnabled = prefs.isLoopSingleTrackEnabled,
+            skipWatchedAutoNextEnabled = prefs.isSkipWatchedAutoNextEnabled
         )
         wv.evaluateJavascript(script, null)
         if (!isBrowseLayer && wv.isInPipOrBackgroundMode) {
@@ -1656,7 +1683,8 @@ class MainActivity : AppCompatActivity() {
                     musicMode: ${prefs.isMusicModeEnabled},
                     hideCommunityPosts: ${prefs.isHideCommunityPostsEnabled},
                     channelSearch: ${prefs.isChannelSearchEnabled},
-                    loopSingleTrack: ${prefs.isLoopSingleTrackEnabled}
+                    loopSingleTrack: ${prefs.isLoopSingleTrackEnabled},
+                    skipWatchedAutoNext: ${prefs.isSkipWatchedAutoNextEnabled}
                 });
             }
         """.trimIndent()
@@ -1665,13 +1693,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshTopAndBottomStatusBadges() {
+        val incognitoPrefix = if (prefs.isIncognitoModeEnabled) "🕶️ 시크릿 · " else ""
         if (prefs.isAdBlockEnabled) {
             val count = prefs.blockedAdsCount
-            tvAdBlockBadge.text = if (count > 0) "광고차단 ON · $count" else "광고차단 ON"
+            tvAdBlockBadge.text = incognitoPrefix + if (count > 0) "광고차단 ON · $count" else "광고차단 ON"
             tvAdBlockBadge.setBackgroundResource(R.drawable.bg_chip_active)
             tvAdBlockBadge.setTextColor(Color.parseColor("#10B981"))
         } else {
-            tvAdBlockBadge.text = "광고차단 OFF"
+            tvAdBlockBadge.text = "${incognitoPrefix}광고차단 OFF"
             tvAdBlockBadge.setBackgroundResource(R.drawable.bg_chip_inactive)
             tvAdBlockBadge.setTextColor(Color.parseColor("#94A3B8"))
         }
@@ -1686,21 +1715,11 @@ class MainActivity : AppCompatActivity() {
             btnQuickShortsToggle.setTextColor(Color.parseColor("#94A3B8"))
         }
 
-        if (prefs.isMusicModeEnabled) {
-            tvNavMusicStatus.text = "음악모드 ON"
-            tvNavMusicStatus.setTextColor(Color.parseColor("#10B981"))
-        } else {
-            tvNavMusicStatus.text = "음악모드 OFF"
-            tvNavMusicStatus.setTextColor(Color.parseColor("#94A3B8"))
-        }
-
-        if (prefs.isBackgroundPlayEnabled) {
-            tvNavBgStatus.text = "백그라운드 ON"
-            tvNavBgStatus.setTextColor(Color.parseColor("#10B981"))
-        } else {
-            tvNavBgStatus.text = "백그라운드 OFF"
-            tvNavBgStatus.setTextColor(Color.parseColor("#94A3B8"))
-        }
+        val incognitoColor = Color.parseColor(
+            if (prefs.isIncognitoModeEnabled) "#10B981" else "#94A3B8"
+        )
+        ivNavIncognito.imageTintList = ColorStateList.valueOf(incognitoColor)
+        tvNavIncognito.setTextColor(incognitoColor)
     }
 
     private fun startOrCancelSleepTimer(minutes: Int, statusTextView: TextView? = null) {
@@ -1760,6 +1779,7 @@ class MainActivity : AppCompatActivity() {
         val switchHideCommunityPosts = view.findViewById<SwitchCompat>(R.id.switchHideCommunityPosts)
         val switchChannelSearch = view.findViewById<SwitchCompat>(R.id.switchChannelSearch)
         val switchLoopSingleTrack = view.findViewById<SwitchCompat>(R.id.switchLoopSingleTrack)
+        val switchSkipWatchedAutoNext = view.findViewById<SwitchCompat>(R.id.switchSkipWatchedAutoNext)
         val switchBlockAutoCaptions = view.findViewById<SwitchCompat>(R.id.switchBlockAutoCaptions)
         val switchKeepMiniBarOnBack = view.findViewById<SwitchCompat>(R.id.switchKeepMiniBarOnBack)
         val switchAutoHighQuality = view.findViewById<SwitchCompat>(R.id.switchAutoHighQuality)
@@ -1767,6 +1787,7 @@ class MainActivity : AppCompatActivity() {
         val switchBackgroundPlay = view.findViewById<SwitchCompat>(R.id.switchBackgroundPlay)
         val switchFullscreenBackgroundPlay = view.findViewById<SwitchCompat>(R.id.switchFullscreenBackgroundPlay)
         val switchAutoPip = view.findViewById<SwitchCompat>(R.id.switchAutoPip)
+        val switchIncognitoMode = view.findViewById<SwitchCompat>(R.id.switchIncognitoMode)
 
         fun updateSheetSummary() {
             tvSheetAdBlockStatus.text = if (prefs.isAdBlockEnabled) {
@@ -1805,6 +1826,7 @@ class MainActivity : AppCompatActivity() {
         switchHideCommunityPosts.isChecked = prefs.isHideCommunityPostsEnabled
         switchChannelSearch.isChecked = prefs.isChannelSearchEnabled
         switchLoopSingleTrack.isChecked = prefs.isLoopSingleTrackEnabled
+        switchSkipWatchedAutoNext.isChecked = prefs.isSkipWatchedAutoNextEnabled
         switchBlockAutoCaptions.isChecked = prefs.isBlockAutoCaptionsEnabled
         switchKeepMiniBarOnBack.isChecked = prefs.isKeepMiniBarOnBackEnabled
         switchAutoHighQuality.isChecked = prefs.isAutoHighQualityEnabled
@@ -1812,6 +1834,7 @@ class MainActivity : AppCompatActivity() {
         switchBackgroundPlay.isChecked = prefs.isBackgroundPlayEnabled
         switchFullscreenBackgroundPlay.isChecked = prefs.isFullscreenBackgroundPlayEnabled
         switchAutoPip.isChecked = prefs.isAutoPipEnabled
+        switchIncognitoMode.isChecked = prefs.isIncognitoModeEnabled
 
         switchAdBlock.setOnCheckedChangeListener { _, isChecked ->
             prefs.isAdBlockEnabled = isChecked
@@ -1838,6 +1861,11 @@ class MainActivity : AppCompatActivity() {
 
         switchLoopSingleTrack.setOnCheckedChangeListener { _, isChecked ->
             prefs.isLoopSingleTrackEnabled = isChecked
+            applyLiveConfigToBothWebViews()
+        }
+
+        switchSkipWatchedAutoNext.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isSkipWatchedAutoNextEnabled = isChecked
             applyLiveConfigToBothWebViews()
         }
 
@@ -1886,6 +1914,33 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        switchIncognitoMode.setOnCheckedChangeListener { buttonView, isChecked ->
+            if (isChecked && !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                buttonView.isChecked = false
+                Toast.makeText(
+                    this,
+                    "이 기기의 시스템 WebView 버전에서는 시크릿 모드를 지원하지 않습니다.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnCheckedChangeListener
+            }
+            if (prefs.isIncognitoModeEnabled != isChecked) {
+                prefs.isIncognitoModeEnabled = isChecked
+                dialog.dismiss()
+                closePlayerLayerCompletely()
+                Toast.makeText(
+                    this,
+                    if (isChecked) {
+                        "🕶️ 시크릿 모드로 전환합니다. (본계정 기록과 분리됨)"
+                    } else {
+                        "시크릿 모드를 종료하고 본계정 세션으로 복귀합니다."
+                    },
+                    Toast.LENGTH_SHORT
+                ).show()
+                recreate()
+            }
+        }
+
         view.findViewById<ImageButton>(R.id.btnCloseSettings).setOnClickListener {
             dialog.dismiss()
         }
@@ -1916,8 +1971,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         view.findViewById<Button>(R.id.btnClearAllCookies).setOnClickListener {
-            CookieManager.getInstance().removeAllCookies {
-                CookieManager.getInstance().flush()
+            val cm = activeCookieManager()
+            cm.removeAllCookies {
+                cm.flush()
                 closePlayerLayerCompletely()
                 browseWebView.clearCache(true)
                 browseWebView.clearHistory()
@@ -1941,7 +1997,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun syncCookiesImmediately() {
         try {
-            val cm = CookieManager.getInstance()
+            val cm = activeCookieManager()
             cm.setAcceptCookie(true)
             cm.flush()
         } catch (_: Exception) {
@@ -2296,6 +2352,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val YOUTUBE_MOBILE_HOME = "https://m.youtube.com/"
+        private const val INCOGNITO_PROFILE_NAME = "YouPlayerIncognito"
         private const val ACTION_PIP_CONTROL = "com.youplayer.kr.action.PIP_CONTROL"
         private const val REQ_POST_NOTIFICATIONS = 1001
     }
