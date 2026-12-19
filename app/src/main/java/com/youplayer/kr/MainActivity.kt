@@ -129,17 +129,14 @@ class MainActivity : AppCompatActivity() {
     private var currentDurationMs: Long = 0L
     private var lastBackPressedTime: Long = 0L
 
-    // 화면 터치 잠금 & OLED 화면만 끄기 오버레이
+    // 화면 터치 잠금 오버레이
     private lateinit var touchLockOverlay: FrameLayout
     private lateinit var tvLockGestureHud: TextView
     private lateinit var btnTouchLock: ImageButton
-    private lateinit var pocketScreenOffOverlay: FrameLayout
 
     private var isTouchLocked: Boolean = false
-    private var isPocketScreenOff: Boolean = false
     private var isSwitchingToAudioOnlyBg: Boolean = false
     private var hasPrewarmedPlayerWebView: Boolean = false
-    private var savedBrightnessBeforePocket: Float = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
 
     // 취침 예약 타이머 (Sleep Timer)
     private var sleepCountDownTimer: CountDownTimer? = null
@@ -202,7 +199,6 @@ class MainActivity : AppCompatActivity() {
         prefs = PreferenceManager(this)
         bindViews()
         setupTopAndBottomControls()
-        setupPocketScreenOffMode()
         setupTouchLockAndBrightnessVolumeGestures()
         setupSwipeDownToMinimizeAndDraggableMiniOverlay()
         setupDualLayerWebViews()
@@ -270,7 +266,6 @@ class MainActivity : AppCompatActivity() {
         touchLockOverlay = findViewById(R.id.touchLockOverlay)
         tvLockGestureHud = findViewById(R.id.tvLockGestureHud)
         btnTouchLock = findViewById(R.id.btnTouchLock)
-        pocketScreenOffOverlay = findViewById(R.id.pocketScreenOffOverlay)
 
         playerCardContainer.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -340,9 +335,6 @@ class MainActivity : AppCompatActivity() {
             } else {
                 browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
             }
-        }
-        findViewById<View>(R.id.navBtnScreenOff).setOnClickListener {
-            enterPocketScreenOffMode()
         }
         findViewById<View>(R.id.navBtnIncognito).setOnClickListener {
             val nextEnabled = !prefs.isIncognitoModeEnabled
@@ -1077,56 +1069,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * [v9] 1. OLED 화면만 끄기 (포켓 모드):
-     * 전원 버튼을 누르지 않고도 순수 블랙(#000000) 오버레이를 덮고 밝기를 최소로 낮춰
-     * OLED 배터리를 절약한 채 음악/오디오를 감상하며, 화면을 두 번 빠르게 터치하면 즉시 복귀합니다.
-     */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun setupPocketScreenOffMode() {
-        val doubleTapDetector = GestureDetector(
-            this,
-            object : GestureDetector.SimpleOnGestureListener() {
-                override fun onDoubleTap(e: MotionEvent): Boolean {
-                    exitPocketScreenOffMode()
-                    return true
-                }
-            }
-        )
-        pocketScreenOffOverlay.setOnTouchListener { _, event ->
-            doubleTapDetector.onTouchEvent(event)
-            true
-        }
-    }
-
-    private fun enterPocketScreenOffMode() {
-        if (isPocketScreenOff) return
-        isPocketScreenOff = true
-        val lp = window.attributes
-        savedBrightnessBeforePocket = lp.screenBrightness
-        lp.screenBrightness = 0.005f
-        window.attributes = lp
-
-        pocketScreenOffOverlay.visibility = View.VISIBLE
-        setSystemBarsFullscreen(true)
-    }
-
-    private fun exitPocketScreenOffMode() {
-        if (!isPocketScreenOff) return
-        isPocketScreenOff = false
-        pocketScreenOffOverlay.visibility = View.GONE
-
-        val lp = window.attributes
-        lp.screenBrightness = savedBrightnessBeforePocket
-        window.attributes = lp
-
-        if (customFullscreenView == null) {
-            setSystemBarsFullscreen(false)
-        }
-        Toast.makeText(this, "화면만 끄기 모드가 해제되었습니다.", Toast.LENGTH_SHORT).show()
-    }
-
-    /**
-     * [v9] 2. 화면 터치 잠금 + 좌/우 상하 스와이프 밝기·음량 조절:
+     * [v9] 화면 터치 잠금 + 좌/우 상하 스와이프 밝기·음량 조절:
      * 기존 유튜브 스와이프 다운(화면 내리기)과 충돌하지 않도록,
      * 자물쇠 버튼을 눌러 '화면 터치 잠금'을 켠 상태에서만 좌측 상하(밝기) · 우측 상하(음량) 조절이 작동합니다.
      */
@@ -1270,10 +1213,6 @@ class MainActivity : AppCompatActivity() {
     private fun setupSmartBackButtonHandler() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isPocketScreenOff) {
-                    exitPocketScreenOffMode()
-                    return
-                }
                 if (isTouchLocked) {
                     setTouchLockEnabled(false)
                     return
@@ -1517,7 +1456,6 @@ class MainActivity : AppCompatActivity() {
         playerWebView.isInPipOrBackgroundMode = isInPictureInPictureMode
 
         if (isInPictureInPictureMode) {
-            if (isPocketScreenOff) exitPocketScreenOffMode()
             if (isTouchLocked) setTouchLockEnabled(false)
             activeMorphAnimator?.cancel()
             resetMorphTransform()

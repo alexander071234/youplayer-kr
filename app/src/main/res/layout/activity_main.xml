@@ -128,7 +128,7 @@
             android:background="#09090B"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:weightSum="4">
+            android:weightSum="3">
 
             <LinearLayout
                 android:id="@+id/navBtnHome"
@@ -150,30 +150,6 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:text="홈"
-                    android:textColor="#94A3B8"
-                    android:textSize="11sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/navBtnScreenOff"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <ImageView
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
-                    android:src="@drawable/ic_screen_off"
-                    android:tint="#94A3B8" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="화면끄기"
                     android:textColor="#94A3B8"
                     android:textSize="11sp" />
             </LinearLayout>
@@ -280,48 +256,5 @@
         android:scaleType="fitCenter"
         android:src="@drawable/ic_lock_open"
         android:visibility="gone" />
-
-    <!-- OLED 화면만 끄기 (포켓 모드) 트루 블랙 오버레이 -->
-    <FrameLayout
-        android:id="@+id/pocketScreenOffOverlay"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="#000000"
-        android:clickable="true"
-        android:elevation="30dp"
-        android:focusable="true"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <ImageView
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:alpha="0.35"
-                android:src="@drawable/ic_screen_off" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:text="화면만 끄기 작동 중"
-                android:textColor="#475569"
-                android:textSize="13sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:text="화면을 두 번 빠르게 터치하면 켜집니다"
-                android:textColor="#334155"
-                android:textSize="11sp" />
-        </LinearLayout>
-    </FrameLayout>
 
 </FrameLayout>

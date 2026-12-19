@@ -309,10 +309,16 @@ object YouPlayerInjectScripts {
                                 }
                             }
                             if (targetChip && targetChip.parentNode) {
-                                if (!targetChip.getAttribute('data-yp-new-to-you')) {
-                                    targetChip.setAttribute('data-yp-new-to-you', '1');
-                                    targetChip.style.border = '1px solid #38BDF8';
-                                    targetChip.style.borderRadius = '16px';
+                                var isSelected = targetChip.hasAttribute('selected') ||
+                                                 targetChip.getAttribute('aria-selected') === 'true' ||
+                                                 (targetChip.classList && targetChip.classList.contains('selected'));
+                                var innerBtn = targetChip.querySelector('button, .yt-spec-button-shape-next, .chip-container') || targetChip;
+                                if (innerBtn && innerBtn.style) {
+                                    if (!isSelected) {
+                                        innerBtn.style.backgroundColor = '#1E293B';
+                                    } else {
+                                        innerBtn.style.removeProperty('background-color');
+                                    }
                                 }
                                 var firstChip = chips[0];
                                 if (firstChip && firstChip.parentNode === targetChip.parentNode && firstChip.nextSibling !== targetChip) {
