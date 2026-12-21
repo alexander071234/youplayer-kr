@@ -1567,15 +1567,18 @@ class MainActivity : AppCompatActivity() {
             incognitoModeEnabled = prefs.isIncognitoModeEnabled
         )
         wv.evaluateJavascript(script, null)
-        if (!isBrowseLayer && wv.isInPipOrBackgroundMode) {
-            val stateJs = if (isInPictureInPictureMode) {
-                "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(true);"
-            } else {
-                "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);"
-            }
-            wv.evaluateJavascript(stateJs, null)
-            if (isVideoPlaying) {
-                scheduleBackgroundKeepAliveResumes()
+        if (!isBrowseLayer) {
+            syncSleepTimerBadgeToPlayerWebView()
+            if (wv.isInPipOrBackgroundMode) {
+                val stateJs = if (isInPictureInPictureMode) {
+                    "window.__youPlayerSetPipMode && window.__youPlayerSetPipMode(true);"
+                } else {
+                    "window.__youPlayerSetBackgroundState && window.__youPlayerSetBackgroundState(true);"
+                }
+                wv.evaluateJavascript(stateJs, null)
+                if (isVideoPlaying) {
+                    scheduleBackgroundKeepAliveResumes()
+                }
             }
         }
     }
@@ -1655,6 +1658,33 @@ class MainActivity : AppCompatActivity() {
         return true
     }
 
+    private fun syncSleepTimerBadgeToPlayerWebView() {
+        playerWebView.evaluateJavascript(
+            "window.__youPlayerSetSleepTimerMinutes && window.__youPlayerSetSleepTimerMinutes($sleepTimerRemainingMinutes);",
+            null
+        )
+    }
+
+    private fun showSleepTimerPickerDialog() {
+        val title = if (sleepTimerRemainingMinutes > 0) {
+            "🌙 취침 예약 (${sleepTimerRemainingMinutes}분 후 자동 정지 중)"
+        } else {
+            "🌙 취침 예약"
+        }
+        val options = arrayOf("해제", "15분 후 자동 정지", "30분 후 자동 정지", "60분 후 자동 정지")
+        val values = intArrayOf(0, 15, 30, 60)
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(options) { _, which ->
+                startOrCancelSleepTimer(
+                    values[which],
+                    settingsDialog?.findViewById(R.id.tvSleepTimerStatus)
+                )
+            }
+            .setNegativeButton("닫기", null)
+            .show()
+    }
+
     private fun startOrCancelSleepTimer(minutes: Int, statusTextView: TextView? = null) {
         sleepCountDownTimer?.cancel()
         sleepCountDownTimer = null
@@ -1662,11 +1692,13 @@ class MainActivity : AppCompatActivity() {
 
         if (minutes <= 0) {
             statusTextView?.text = "사용 안 함"
+            syncSleepTimerBadgeToPlayerWebView()
             Toast.makeText(this, "취침 예약 타이머가 해제되었습니다.", Toast.LENGTH_SHORT).show()
             return
         }
 
         statusTextView?.text = "${minutes}분 후 자동 정지"
+        syncSleepTimerBadgeToPlayerWebView()
         Toast.makeText(this, "${minutes}분 후 영상 및 백그라운드 재생이 자동으로 종료됩니다.", Toast.LENGTH_SHORT).show()
 
         val totalMillis = minutes * 60 * 1000L
@@ -1676,11 +1708,13 @@ class MainActivity : AppCompatActivity() {
                 sleepTimerRemainingMinutes = remainMin
                 settingsDialog?.findViewById<TextView>(R.id.tvSleepTimerStatus)?.text =
                     "${remainMin}분 남음"
+                syncSleepTimerBadgeToPlayerWebView()
             }
 
             override fun onFinish() {
                 sleepTimerRemainingMinutes = 0
                 settingsDialog?.findViewById<TextView>(R.id.tvSleepTimerStatus)?.text = "사용 안 함"
+                syncSleepTimerBadgeToPlayerWebView()
                 playerWebView.evaluateJavascript(
                     "window.__youPlayerStopAndPause && window.__youPlayerStopAndPause();",
                     null
@@ -2223,6 +2257,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     inner class YouPlayerJsBridge {
+
+        @JavascriptInterface
+        fun openSleepTimerPicker() {
+            runOnUiThread {
+                showSleepTimerPickerDialog()
+            }
+        }
 
         @JavascriptInterface
         fun onAdBlocked() {

@@ -11,8 +11,8 @@ android {
         applicationId = "com.youplayer.kr"
         minSdk = 26
         targetSdk = 34
-        versionCode = 50
-        versionName = "1.0.49"
+        versionCode = 51
+        versionName = "1.0.50"
 
         vectorDrawables {
             useSupportLibrary = true

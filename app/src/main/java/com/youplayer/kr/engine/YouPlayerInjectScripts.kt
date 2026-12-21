@@ -112,6 +112,19 @@ object YouPlayerInjectScripts {
                 }
             } catch (e) {}
 
+            function createSvgIcon(pathD) {
+                var svgNS = 'http://www.w3.org/2000/svg';
+                var svg = document.createElementNS(svgNS, 'svg');
+                svg.setAttribute('viewBox', '0 0 24 24');
+                svg.setAttribute('width', '19');
+                svg.setAttribute('height', '19');
+                svg.setAttribute('fill', 'currentColor');
+                var path = document.createElementNS(svgNS, 'path');
+                path.setAttribute('d', pathD);
+                svg.appendChild(path);
+                return svg;
+            }
+
             // =========================================================================
             // [1계층 전용] 홈/검색 탐색 뷰: 영상 클릭 가로채기 & 미리보기 오디오/디코더 완벽 차단
             // =========================================================================
@@ -374,19 +387,6 @@ object YouPlayerInjectScripts {
                     }
                     return false;
                 };
-
-                function createSvgIcon(pathD) {
-                    var svgNS = 'http://www.w3.org/2000/svg';
-                    var svg = document.createElementNS(svgNS, 'svg');
-                    svg.setAttribute('viewBox', '0 0 24 24');
-                    svg.setAttribute('width', '19');
-                    svg.setAttribute('height', '19');
-                    svg.setAttribute('fill', 'currentColor');
-                    var path = document.createElementNS(svgNS, 'path');
-                    path.setAttribute('d', pathD);
-                    svg.appendChild(path);
-                    return svg;
-                }
 
                 function ensureHeaderActionButtons() {
                     try {
@@ -1742,6 +1742,97 @@ object YouPlayerInjectScripts {
                 }
             };
 
+            window.__ypSleepTimerMinutes = window.__ypSleepTimerMinutes || 0;
+            function ensureWatchSleepTimerButton() {
+                if (window.__ypConfig.isBrowseLayer) return;
+                try {
+                    var btn = document.getElementById('yp-watch-sleep-btn');
+                    var hiddenByMode = !!(window.__ypInPipMode ||
+                        window.__ypInMiniCardMode ||
+                        window.__ypInBackground ||
+                        document.fullscreenElement ||
+                        document.webkitFullscreenElement ||
+                        location.pathname.indexOf('/results') === 0);
+
+                    var searchEl = document.querySelector('ytm-searchbox input, .searchbox-input-wrapper input, input#search');
+                    var header = document.querySelector('ytm-mobile-topbar-renderer, header.mobile-topbar-header');
+                    if (searchEl && (document.activeElement === searchEl || searchEl.offsetParent !== null)) {
+                        hiddenByMode = true;
+                    }
+                    if (!hiddenByMode && header && header.getAttribute('mode') === 'searching') {
+                        hiddenByMode = true;
+                    }
+
+                    if (!btn) {
+                        var parentTarget = document.body || document.documentElement;
+                        if (!parentTarget) return;
+                        btn = document.createElement('button');
+                        btn.id = 'yp-watch-sleep-btn';
+                        btn.type = 'button';
+                        btn.setAttribute('aria-label', '취침 예약');
+                        btn.style.cssText = 'position:fixed;top:7px;left:118px;z-index:2147483645;height:34px;border-radius:999px;border:none;display:none;align-items:center;gap:4px;padding:0 8px;cursor:pointer;';
+                        btn.appendChild(createSvgIcon('M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z'));
+
+                        var lbl = document.createElement('span');
+                        lbl.id = 'yp-watch-sleep-label';
+                        lbl.style.cssText = 'font-size:11.5px;font-weight:700;line-height:1;white-space:nowrap;';
+                        btn.appendChild(lbl);
+
+                        btn.onclick = function(e) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            if (window.YouPlayerBridge && window.YouPlayerBridge.openSleepTimerPicker) {
+                                window.YouPlayerBridge.openSleepTimerPicker();
+                            }
+                        };
+                        parentTarget.appendChild(btn);
+                    }
+
+                    if (hiddenByMode || !header) {
+                        btn.style.display = 'none';
+                        return;
+                    }
+
+                    var hRect = header.getBoundingClientRect();
+                    var homeLogo = header.querySelector('ytm-home-logo');
+                    var hLogoRect = homeLogo ? homeLogo.getBoundingClientRect() : null;
+                    var hasHomeLogo = !!(hLogoRect && hLogoRect.width > 10 && hLogoRect.right > 40 && hLogoRect.right < window.innerWidth - 110);
+                    if (hRect.bottom <= 8 || hRect.height <= 0 || !hasHomeLogo) {
+                        btn.style.display = 'none';
+                        return;
+                    }
+
+                    btn.style.display = 'inline-flex';
+                    btn.style.left = Math.round(hLogoRect.right + 6) + 'px';
+                    btn.style.top = Math.max(4, Math.round(hLogoRect.top + (hLogoRect.height - 34) / 2)) + 'px';
+
+                    var mins = Number(window.__ypSleepTimerMinutes || 0);
+                    var labelEl = document.getElementById('yp-watch-sleep-label');
+                    if (mins > 0) {
+                        btn.style.color = '#10B981';
+                        btn.style.background = 'rgba(16, 185, 129, 0.16)';
+                        btn.style.padding = '0 10px';
+                        if (labelEl) {
+                            labelEl.textContent = mins + '분';
+                            labelEl.style.display = 'inline';
+                        }
+                    } else {
+                        btn.style.color = '#E2E8F0';
+                        btn.style.background = 'transparent';
+                        btn.style.padding = '0 6px';
+                        if (labelEl) {
+                            labelEl.textContent = '';
+                            labelEl.style.display = 'none';
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            window.__youPlayerSetSleepTimerMinutes = function(mins) {
+                window.__ypSleepTimerMinutes = mins || 0;
+                ensureWatchSleepTimerButton();
+            };
+
             ensureStyles();
             applyShortsDomFilter();
 
@@ -1757,6 +1848,7 @@ object YouPlayerInjectScripts {
                     if (ypTickCount % 3 === 0) {
                         ensureStyles();
                         applyShortsDomFilter();
+                        ensureWatchSleepTimerButton();
                     }
                     safeSkipResidualVideoAd();
                     ensureInstantUnmuteAndSmoothPlayback();
