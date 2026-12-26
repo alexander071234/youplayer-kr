@@ -29,7 +29,8 @@ object YouPlayerInjectScripts {
         channelSearchEnabled: Boolean = true,
         loopSingleTrackEnabled: Boolean = false,
         skipWatchedAutoNextEnabled: Boolean = true,
-        incognitoModeEnabled: Boolean = false
+        incognitoModeEnabled: Boolean = false,
+        tabletLayoutEnabled: Boolean = false
     ): String {
         return """
         (function() {
@@ -47,7 +48,8 @@ object YouPlayerInjectScripts {
                 channelSearch: $channelSearchEnabled,
                 loopSingleTrack: $loopSingleTrackEnabled,
                 skipWatchedAutoNext: $skipWatchedAutoNextEnabled,
-                incognitoMode: $incognitoModeEnabled
+                incognitoMode: $incognitoModeEnabled,
+                tabletLayout: $tabletLayoutEnabled
             };
 
             if (window.__youPlayerInitialized) {
@@ -1104,7 +1106,40 @@ object YouPlayerInjectScripts {
                     adStyle.id = 'youplayer-adblock-css';
                     head.appendChild(adStyle);
                 }
+                if (document.body) {
+                    document.body.classList.toggle('yp-tablet-mode', !!(window.__ypConfig && window.__ypConfig.tabletLayout));
+                }
                 var cssChunks = [];
+                if (window.__ypConfig.tabletLayout) {
+                    cssChunks.push(`
+                        @media (min-width: 600px) {
+                            body.yp-tablet-mode ytm-rich-grid-renderer > #contents,
+                            body.yp-tablet-mode ytm-section-list-renderer > ytm-item-section-renderer > #contents {
+                                display: grid !important;
+                                grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important;
+                                gap: 14px !important;
+                                padding: 12px !important;
+                                align-items: start !important;
+                            }
+                            body.yp-tablet-mode ytm-rich-grid-renderer > #contents > *,
+                            body.yp-tablet-mode ytm-section-list-renderer > ytm-item-section-renderer > #contents > * {
+                                width: 100% !important;
+                                margin: 0 !important;
+                            }
+                            body.yp-tablet-mode:not(.yp-system-pip-only):not(.yp-mini-card-pin) #player-container-id,
+                            body.yp-tablet-mode:not(.yp-system-pip-only):not(.yp-mini-card-pin) #movie_player,
+                            body.yp-tablet-mode:not(.yp-system-pip-only):not(.yp-mini-card-pin) .player-container {
+                                max-height: 68vh !important;
+                            }
+                            body.yp-tablet-mode ytm-single-column-watch-next-results-renderer #contents,
+                            body.yp-tablet-mode .watch-below-the-player ytm-item-section-renderer > #contents {
+                                display: grid !important;
+                                grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)) !important;
+                                gap: 12px !important;
+                            }
+                        }
+                    `);
+                }
                 if (window.__ypConfig.adBlock) {
                     cssChunks.push(`
                         .ytp-ad-overlay-container,

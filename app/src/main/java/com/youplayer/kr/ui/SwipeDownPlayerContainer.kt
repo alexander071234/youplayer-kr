@@ -26,6 +26,7 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
 
     var isSwipeDownEnabled: Boolean = false
     var isMiniFloatingMode: Boolean = false
+    var capHeightForTablet: Boolean = false
     var onSwipeProgressChanged: ((progress: Float, dyPx: Float) -> Unit)? = null
     var onSwipeReleased: ((shouldMinimize: Boolean, currentProgress: Float) -> Unit)? = null
     var onSwipeUpToFullscreen: (() -> Unit)? = null
@@ -40,7 +41,9 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
 
     fun getTopVideoBoxHeightPx(): Int {
         val w = width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        return (w * 9f / 16f).toInt()
+        val h = height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val ratioH = (w * 9f / 16f).toInt()
+        return if (capHeightForTablet) minOf(ratioH, (h * 0.68f).toInt()).coerceAtLeast(1) else ratioH
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -67,8 +70,8 @@ class SwipeDownPlayerContainer @JvmOverloads constructor(
                 isDraggingDown = false
                 isDraggingUp = false
 
-                // 상단 16:9 영상 플레이어 영역(높이 + 여유 28dp) 안에서 시작된 터치만 스와이프 대상
-                val videoZoneBottom = getTopVideoBoxHeightPx() + dpToPx(28)
+                // 상단 유튜브 헤더(48dp) 아래의 16:9 영상 플레이어 영역(높이 + 여유 24dp) 안에서 시작된 터치만 스와이프 대상
+                val videoZoneBottom = dpToPx(48) + getTopVideoBoxHeightPx() + dpToPx(24)
                 startedInTopVideoZone = ev.y in 0f..videoZoneBottom.toFloat()
 
                 velocityTracker?.recycle()

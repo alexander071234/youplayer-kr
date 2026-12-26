@@ -116,7 +116,7 @@ class MainActivity : AppCompatActivity() {
     private var activeMorphAnimator: ValueAnimator? = null
     private var savedMiniOffsetX: Float = 0f
     private var savedMiniOffsetY: Float = 0f
-    private var miniWidthDp: Float = 196f
+    private var miniWidthDp: Float = if (BuildConfig.IS_TABLET_BUILD) 280f else 196f
 
     // 현재 미디어 메타데이터
     private var currentVideoTitle: String = "YouPlayer 미디어"
@@ -203,16 +203,18 @@ class MainActivity : AppCompatActivity() {
         setupSmartBackButtonHandler()
         registerMediaControlReceivers()
         requestNotificationPermissionIfNeeded()
-        com.youplayer.kr.update.UpdateCheckJobService.schedulePeriodicCheck(this)
-        if (intent?.getBooleanExtra(AppUpdateManager.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
-            appUpdateManager.checkForUpdatesManually()
-        } else {
-            appUpdateManager.checkForUpdatesOnce()
+        if (BuildConfig.ENABLE_AUTO_UPDATE) {
+            com.youplayer.kr.update.UpdateCheckJobService.schedulePeriodicCheck(this)
+            if (intent?.getBooleanExtra(AppUpdateManager.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
+                appUpdateManager.checkForUpdatesManually()
+            } else {
+                appUpdateManager.checkForUpdatesOnce()
+            }
+            appUpdateManager.checkSurpriseMessagesOnce(
+                hasSeen = { prefs.hasSeenSurpriseMessage(it) },
+                markSeen = { prefs.markSurpriseMessageSeen(it) }
+            )
         }
-        appUpdateManager.checkSurpriseMessagesOnce(
-            hasSeen = { prefs.hasSeenSurpriseMessage(it) },
-            markSeen = { prefs.markSurpriseMessageSeen(it) }
-        )
 
         browseWebView.loadUrl(YOUTUBE_MOBILE_HOME)
 
@@ -489,14 +491,20 @@ class MainActivity : AppCompatActivity() {
 
         val stageW = stageContainer.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         val stageH = stageContainer.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val videoBoxH = (stageW * 9f / 16f).toInt().coerceAtLeast(1)
+        val rawVideoBoxH = (stageW * 9f / 16f).toInt().coerceAtLeast(1)
+        val videoBoxH = if (prefs.isTabletLayoutEnabled) {
+            minOf(rawVideoBoxH, (stageH * 0.68f).toInt()).coerceAtLeast(1)
+        } else {
+            rawVideoBoxH
+        }
 
         val miniWidthPx = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP,
             miniWidthDp,
             resources.displayMetrics
         )
-        val miniScale = (miniWidthPx / stageW.toFloat()).coerceIn(0.32f, 0.90f)
+        val minScaleBound = if (prefs.isTabletLayoutEnabled) 0.18f else 0.32f
+        val miniScale = (miniWidthPx / stageW.toFloat()).coerceIn(minScaleBound, 0.90f)
         val miniHeightPx = videoBoxH * miniScale
 
         val defaultMiniLeft = stageW - miniWidthPx - dpToPx(10)
@@ -530,47 +538,64 @@ class MainActivity : AppCompatActivity() {
 
     private fun enterFullscreenFromWatch() {
         if (customFullscreenView != null || playerLayerState != PlayerLayerState.FULL_WATCH) return
-        val js = """
+        val clickFsJs = """
             (function() {
-                var done = false;
-                function tryClickFs(allowHidden) {
-                    if (done) return true;
-                    var btns = document.querySelectorAll('.fullscreen-icon, button[aria-label*="전체화면"], button[aria-label*="Fullscreen"], .ytp-fullscreen-button');
-                    for (var i = 0; i < btns.length; i++) {
-                        if (btns[i] && (allowHidden || btns[i].offsetParent !== null)) {
-                            done = true;
-                            btns[i].click();
-                            return true;
-                        }
+                var btns = document.querySelectorAll('.fullscreen-icon, button[aria-label*="전체화면"], button[aria-label*="Fullscreen"], .ytp-fullscreen-button');
+                for (var i = 0; i < btns.length; i++) {
+                    if (btns[i] && btns[i].offsetParent !== null) {
+                        btns[i].click();
+                        return 'clicked';
                     }
-                    return false;
                 }
-                if (tryClickFs(false)) return;
-
-                var player = document.querySelector('#movie_player') || document.querySelector('.html5-video-player');
-                var vid = document.querySelector('video');
-                if (player) {
-                    try { if (typeof player.wakeUpControls === 'function') player.wakeUpControls(); } catch (e) {}
-                    try { if (typeof player.toggleFullscreen === 'function') { done = true; player.toggleFullscreen(); return; } } catch (e) {}
-                    try { player.click(); } catch (e) {}
-                } else if (vid) {
-                    try { vid.click(); } catch (e) {}
-                }
-
-                setTimeout(function() { tryClickFs(false); }, 50);
-                setTimeout(function() { tryClickFs(true); }, 150);
-                setTimeout(function() {
-                    if (tryClickFs(true)) return;
-                    var target = player || vid;
-                    if (target && target.requestFullscreen) {
-                        try { target.requestFullscreen(); } catch (e) {}
-                    } else if (target && target.webkitRequestFullscreen) {
-                        try { target.webkitRequestFullscreen(); } catch (e) {}
-                    }
-                }, 300);
+                return 'miss';
             })();
         """.trimIndent()
-        playerWebView.evaluateJavascript(js, null)
+
+        playerWebView.evaluateJavascript(clickFsJs) { res ->
+            if (res?.contains("clicked") == true) return@evaluateJavascript
+
+            // 재생 바가 숨겨져 있을 때는 영상 중앙에 짧은 실제 터치를 보내 컨트롤을 깨운 뒤 전체화면 버튼 클릭
+            val tapX = (playerWebView.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) * 0.5f
+            val tapY = (dpToPx(48) + playerCardContainer.getTopVideoBoxHeightPx() * 0.5f)
+                .coerceAtMost((playerWebView.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels) * 0.5f)
+            val downTime = android.os.SystemClock.uptimeMillis()
+            val downEv = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, tapX, tapY, 0)
+            val upEv = MotionEvent.obtain(downTime, downTime + 12L, MotionEvent.ACTION_UP, tapX, tapY, 0)
+            playerWebView.dispatchTouchEvent(downEv)
+            playerWebView.dispatchTouchEvent(upEv)
+            downEv.recycle()
+            upEv.recycle()
+
+            val retryJs = """
+                (function() {
+                    var btns = document.querySelectorAll('.fullscreen-icon, button[aria-label*="전체화면"], button[aria-label*="Fullscreen"], .ytp-fullscreen-button');
+                    for (var i = 0; i < btns.length; i++) {
+                        if (btns[i] && btns[i].offsetParent !== null) {
+                            btns[i].click();
+                            return 'clicked';
+                        }
+                    }
+                    if (btns.length > 0) {
+                        btns[0].click();
+                        return 'clicked';
+                    }
+                    return 'miss';
+                })();
+            """.trimIndent()
+            mainHandler.postDelayed({
+                if (customFullscreenView == null && playerLayerState == PlayerLayerState.FULL_WATCH) {
+                    playerWebView.evaluateJavascript(retryJs) { r2 ->
+                        if (r2?.contains("clicked") != true) {
+                            mainHandler.postDelayed({
+                                if (customFullscreenView == null && playerLayerState == PlayerLayerState.FULL_WATCH) {
+                                    playerWebView.evaluateJavascript(retryJs, null)
+                                }
+                            }, 160L)
+                        }
+                    }
+                }
+            }, 130L)
+        }
     }
 
     private fun resetMorphTransform() {
@@ -666,6 +691,7 @@ class MainActivity : AppCompatActivity() {
 
         configureCommonWebSettings(browseWebView, allowBg = false, requireUserGesture = false)
         configureCommonWebSettings(playerWebView, allowBg = prefs.isBackgroundPlayEnabled, requireUserGesture = false)
+        playerCardContainer.capHeightForTablet = prefs.isTabletLayoutEnabled
 
         // [하얀색 버퍼 가속 4단계] 2계층 영상 플레이어 렌더러 프로세스에 최우선 CPU/네트워크 우선순위 부여
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -1347,6 +1373,11 @@ class MainActivity : AppCompatActivity() {
     private fun buildPipParams(): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(16, 9))
+        if (prefs.isTabletLayoutEnabled && stageContainer.width > 0 && stageContainer.height > 0) {
+            val w = stageContainer.width
+            val h = minOf((w * 9f / 16f).toInt(), (stageContainer.height * 0.68f).toInt()).coerceAtLeast(1)
+            builder.setSourceRectHint(android.graphics.Rect(0, 0, w, h))
+        }
 
         val actions = ArrayList<RemoteAction>()
 
@@ -1564,7 +1595,8 @@ class MainActivity : AppCompatActivity() {
             channelSearchEnabled = prefs.isChannelSearchEnabled,
             loopSingleTrackEnabled = prefs.isLoopSingleTrackEnabled,
             skipWatchedAutoNextEnabled = prefs.isSkipWatchedAutoNextEnabled,
-            incognitoModeEnabled = prefs.isIncognitoModeEnabled
+            incognitoModeEnabled = prefs.isIncognitoModeEnabled,
+            tabletLayoutEnabled = prefs.isTabletLayoutEnabled
         )
         wv.evaluateJavascript(script, null)
         if (!isBrowseLayer) {
@@ -1599,7 +1631,8 @@ class MainActivity : AppCompatActivity() {
                     channelSearch: ${prefs.isChannelSearchEnabled},
                     loopSingleTrack: ${prefs.isLoopSingleTrackEnabled},
                     skipWatchedAutoNext: ${prefs.isSkipWatchedAutoNextEnabled},
-                    incognitoMode: ${prefs.isIncognitoModeEnabled}
+                    incognitoMode: ${prefs.isIncognitoModeEnabled},
+                    tabletLayout: ${prefs.isTabletLayoutEnabled}
                 });
             }
         """.trimIndent()
@@ -1745,6 +1778,7 @@ class MainActivity : AppCompatActivity() {
         val switchHideShorts = view.findViewById<SwitchCompat>(R.id.switchHideShorts)
         val switchHideCommunityPosts = view.findViewById<SwitchCompat>(R.id.switchHideCommunityPosts)
         val switchChannelSearch = view.findViewById<SwitchCompat>(R.id.switchChannelSearch)
+        val switchTabletLayout = view.findViewById<SwitchCompat>(R.id.switchTabletLayout)
         val switchLoopSingleTrack = view.findViewById<SwitchCompat>(R.id.switchLoopSingleTrack)
         val switchSkipWatchedAutoNext = view.findViewById<SwitchCompat>(R.id.switchSkipWatchedAutoNext)
         val switchBlockAutoCaptions = view.findViewById<SwitchCompat>(R.id.switchBlockAutoCaptions)
@@ -1792,6 +1826,7 @@ class MainActivity : AppCompatActivity() {
         switchHideShorts.isChecked = prefs.isHideShortsEnabled
         switchHideCommunityPosts.isChecked = prefs.isHideCommunityPostsEnabled
         switchChannelSearch.isChecked = prefs.isChannelSearchEnabled
+        switchTabletLayout.isChecked = prefs.isTabletLayoutEnabled
         switchLoopSingleTrack.isChecked = prefs.isLoopSingleTrackEnabled
         switchSkipWatchedAutoNext.isChecked = prefs.isSkipWatchedAutoNextEnabled
         switchBlockAutoCaptions.isChecked = prefs.isBlockAutoCaptionsEnabled
@@ -1824,6 +1859,16 @@ class MainActivity : AppCompatActivity() {
         switchChannelSearch.setOnCheckedChangeListener { _, isChecked ->
             prefs.isChannelSearchEnabled = isChecked
             applyLiveConfigToBothWebViews()
+        }
+
+        switchTabletLayout.setOnCheckedChangeListener { _, isChecked ->
+            prefs.isTabletLayoutEnabled = isChecked
+            playerCardContainer.capHeightForTablet = isChecked
+            applyLiveConfigToBothWebViews()
+            refreshAutoPipParams()
+            if (playerLayerState == PlayerLayerState.MINI_FLOATING) {
+                applySwipeMorphTransform(1.0f)
+            }
         }
 
         switchLoopSingleTrack.setOnCheckedChangeListener { _, isChecked ->
@@ -1939,6 +1984,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
+        if (prefs.isTabletLayoutEnabled || resources.configuration.smallestScreenWidthDp >= 600) {
+            dialog.window?.setLayout(dpToPx(520), ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
     }
 
     private fun syncCookiesImmediately() {
@@ -2193,7 +2241,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
         refreshTopAndBottomStatusBadges()
-        appUpdateManager.checkForUpdatesOnce()
+        if (BuildConfig.ENABLE_AUTO_UPDATE) {
+            appUpdateManager.checkForUpdatesOnce()
+        }
     }
 
     override fun onDestroy() {

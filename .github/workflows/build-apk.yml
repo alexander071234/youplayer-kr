@@ -41,8 +41,8 @@ jobs:
 
       - name: Build APK
         run: |
-          gradle assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "${{ steps.ver.outputs.apk_name }}"
+          gradle assemblePhoneRelease --no-daemon
+          cp app/build/outputs/apk/phone/release/app-phone-release.apk "${{ steps.ver.outputs.apk_name }}"
 
       - name: Build release notes
         id: notes

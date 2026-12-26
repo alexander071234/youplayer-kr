@@ -11,11 +11,31 @@ android {
         applicationId = "com.youplayer.kr"
         minSdk = 26
         targetSdk = 34
-        versionCode = 51
-        versionName = "1.0.50"
+        versionCode = 52
+        versionName = "1.0.51"
 
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "device"
+    productFlavors {
+        create("phone") {
+            dimension = "device"
+            buildConfigField("boolean", "IS_TABLET_BUILD", "false")
+            buildConfigField("boolean", "ENABLE_AUTO_UPDATE", "true")
+        }
+        create("tablet") {
+            dimension = "device"
+            applicationIdSuffix = ".tablet"
+            resValue("string", "app_name", "YouPlayer Pad")
+            buildConfigField("boolean", "IS_TABLET_BUILD", "true")
+            buildConfigField("boolean", "ENABLE_AUTO_UPDATE", "false")
         }
     }
 

@@ -44,6 +44,10 @@ class PreferenceManager(context: Context) {
         get() = prefs.getBoolean(KEY_INCOGNITO_MODE, false)
         set(value) = prefs.edit().putBoolean(KEY_INCOGNITO_MODE, value).apply()
 
+    var isTabletLayoutEnabled: Boolean
+        get() = prefs.getBoolean(KEY_TABLET_LAYOUT, com.youplayer.kr.BuildConfig.IS_TABLET_BUILD)
+        set(value) = prefs.edit().putBoolean(KEY_TABLET_LAYOUT, value).apply()
+
     var isAutoPipEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_PIP, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_PIP, value).apply()
@@ -129,6 +133,7 @@ class PreferenceManager(context: Context) {
         private const val KEY_BG_PLAY = "bg_play_enabled"
         private const val KEY_FULLSCREEN_BG_PLAY = "fullscreen_bg_play_enabled"
         private const val KEY_INCOGNITO_MODE = "incognito_mode_enabled"
+        private const val KEY_TABLET_LAYOUT = "tablet_layout_enabled"
         private const val KEY_AUTO_PIP = "auto_pip_enabled"
         private const val KEY_MINI_BAR_ON_BACK = "mini_bar_on_back_enabled"
         private const val KEY_AUTO_HIGH_QUALITY = "auto_high_quality_v8_opt_in"
