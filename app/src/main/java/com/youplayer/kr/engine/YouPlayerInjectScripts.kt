@@ -142,10 +142,28 @@ object YouPlayerInjectScripts {
                             }
                             try {
                                 this.muted = true;
+                                this.volume = 0;
+                                this.removeAttribute('autoplay');
                                 this.pause();
                             } catch (e) {}
                             return Promise.resolve();
                         };
+
+                        function killBrowsePreviewMedia(ev) {
+                            if (location.pathname.indexOf('/shorts') === 0) return;
+                            var el = ev && ev.target;
+                            if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO')) {
+                                try {
+                                    el.muted = true;
+                                    el.volume = 0;
+                                    el.removeAttribute('autoplay');
+                                    if (!el.paused) el.pause();
+                                } catch (e) {}
+                            }
+                        }
+                        document.addEventListener('play', killBrowsePreviewMedia, true);
+                        document.addEventListener('playing', killBrowsePreviewMedia, true);
+                        document.addEventListener('loadeddata', killBrowsePreviewMedia, true);
                     } catch (e) {}
                     try {
                         var previewStyle = document.createElement('style');
@@ -514,9 +532,11 @@ object YouPlayerInjectScripts {
                             flags.mweb_enable_inline_playback = false;
                             flags.web_modern_inline_playback = false;
                         }
-                        var previewVideos = document.querySelectorAll('video');
+                        var previewVideos = document.querySelectorAll('video, audio');
                         for (var i = 0; i < previewVideos.length; i++) {
                             previewVideos[i].muted = true;
+                            previewVideos[i].volume = 0;
+                            previewVideos[i].removeAttribute('autoplay');
                             if (!previewVideos[i].paused) {
                                 previewVideos[i].pause();
                             }
